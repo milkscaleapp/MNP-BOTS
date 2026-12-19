@@ -1,0 +1,43 @@
+name: Deploy to Bot-Hosting
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: bot-hosting-production
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Sync Bot-Hosting deployment
+    runs-on: ubuntu-latest
+    steps:
+      - name: Pull latest GitHub code and restart if running
+        env:
+          BOT_HOSTING_API_KEY: ${{ secrets.BOT_HOSTING_API_KEY }}
+          BOT_HOSTING_DEPLOYMENT_ID: ${{ secrets.BOT_HOSTING_DEPLOYMENT_ID }}
+        run: |
+          set -euo pipefail
+
+          if [ -z "${BOT_HOSTING_API_KEY:-}" ]; then
+            echo "Missing GitHub Actions secret: BOT_HOSTING_API_KEY"
+            exit 1
+          fi
+
+          if [ -z "${BOT_HOSTING_DEPLOYMENT_ID:-}" ]; then
+            echo "Missing GitHub Actions secret: BOT_HOSTING_DEPLOYMENT_ID"
+            exit 1
+          fi
+
+          curl --fail-with-body --silent --show-error \
+            --request POST \
+            "https://bot-hosting.net/api/v1/deployments/${BOT_HOSTING_DEPLOYMENT_ID}/sync" \
+            --header "Authorization: Bearer ${BOT_HOSTING_API_KEY}" \
+            --header "Content-Type: application/json" \
+            --data '{}'
