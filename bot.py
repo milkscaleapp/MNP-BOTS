@@ -404,12 +404,6 @@ async def payment_photo(message:Message):
     cur.execute("DELETE FROM payment_intents WHERE user_id=?", (message.from_user.id,)); conn.commit()
     await message.answer("Screenshot मिल गया है। Verification के बाद Access चालू हो जाएगा।")
 
-@sim_dp.message(F.text)
-async def payment_text_hint(message:Message):
-    cur.execute("SELECT 1 FROM payment_intents WHERE user_id=?", (message.from_user.id,))
-    if cur.fetchone():
-        await message.answer("कृपया Payment Screenshot Photo के रूप में भेजें।")
-
 @sim_dp.callback_query(F.data=="pay_bill")
 async def pay_bill(cb:CallbackQuery):
     uid=cb.from_user.id
