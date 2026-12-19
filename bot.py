@@ -401,7 +401,7 @@ async def payment_prompt(uid,amount,kind):
     })
     keyboard = InlineKeyboardMarkup(inline_keyboard=[
         [InlineKeyboardButton(text=f"💳 Pay ₹{amount} Now", url=bridge_url)],
-        [InlineKeyboardButton(text="📋 Copy UPI ID", callback_data="copy_upi_id")]
+        [InlineKeyboardButton(text="📋 Show UPI ID", callback_data="copy_upi_id")]
     ])
     caption = (
         f"💳 <b>Payment: ₹{amount}</b>\n\n"
