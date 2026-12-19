@@ -704,8 +704,6 @@ async def bill_no(cb:CallbackQuery):
     await cb.answer("Rejected"); await cb.message.edit_caption((cb.message.caption or "")+"\n\n❌ REJECTED")
 
 def settings_kb():
-
-def settings_kb():
     s = load_settings()
     mm = "🟢 ON" if s.get("maintenance_mode", False) else "🔴 OFF"
     return InlineKeyboardMarkup(inline_keyboard=[
@@ -874,8 +872,6 @@ async def listhelper(message: Message):
     await message.answer(text, parse_mode="HTML")
 
 # Legacy Agent and request approval handlers retired; Controller Bot is used for payment verification.
-
-class HealthHandler(BaseHTTPRequestHandler):
 
 class HealthHandler(BaseHTTPRequestHandler):
     def do_GET(self):
