@@ -289,8 +289,7 @@ async def sim_start(message: Message, state: FSMContext):
         ], resize_keyboard=True)
         if first_visit:
             heading = (
-                "🎉🎉 <b>Welcome to SIM PORTING BOT</b>\n\n"
-                f"🌸✨ नमस्ते एजेंट <b>{display_name}</b>! आपका स्वागत है। ✨🌸\n\n"
+                f"🌸✨ नमस्ते एजेंट <b>{display_name}</b>! SIM PORTING BOT में आपका स्वागत है। ✨🌸\n\n"
             )
         else:
             heading = "🏠 <b>मुख्य पेज</b>\n\n"
@@ -310,8 +309,7 @@ async def sim_start(message: Message, state: FSMContext):
         ])
         if first_visit:
             heading = (
-                "🎉🎉 <b>Welcome to SIM PORTING BOT</b>\n\n"
-                f"🌸✨ नमस्ते <b>{display_name}</b>! आपका स्वागत है। ✨🌸\n\n"
+                f"🌸✨ नमस्ते <b>{display_name}</b>! SIM PORTING BOT में आपका स्वागत है। ✨🌸\n\n"
             )
         else:
             heading = "🏠 <b>मुख्य पेज</b>\n\n"
