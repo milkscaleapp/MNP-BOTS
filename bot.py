@@ -42,7 +42,7 @@ SIM_TOKEN = getenv("SIM_BOT_TOKEN")
 CTRL_TOKEN = getenv("CONTROLLER_BOT_TOKEN")
 ADMIN_ID = int(getenv("ADMIN_ID", "6362212726"))
 CTRL_PASSWORD = getenv("CTRL_PASSWORD", "mnp1234")
-UPI_ID = getenv("UPI_ID", "example@upi")
+UPI_ID = getenv("UPI_ID", "").strip()
 ROLES_FILE = "roles.json"
 SETTINGS_FILE = "settings.json"
 
@@ -221,6 +221,8 @@ conn.commit()
 cur.execute("""CREATE TABLE IF NOT EXISTS user_accounts (user_id INTEGER PRIMARY KEY, first_payment_verified INTEGER DEFAULT 0, balance INTEGER DEFAULT 0, billing_month TEXT, updated_at TEXT)""")
 cur.execute("""CREATE TABLE IF NOT EXISTS billing_payments (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER, amount INTEGER, payment_type TEXT, screenshot_file_id TEXT, status TEXT DEFAULT 'pending', created_at TEXT, verified_at TEXT)""")
 cur.execute("""CREATE TABLE IF NOT EXISTS request_claims (request_id INTEGER PRIMARY KEY, user_id INTEGER, amount INTEGER DEFAULT 10, created_at TEXT)""")
+cur.execute("""CREATE TABLE IF NOT EXISTS payment_intents (user_id INTEGER PRIMARY KEY, amount INTEGER NOT NULL, payment_type TEXT NOT NULL, created_at TEXT NOT NULL)""")
+cur.execute("UPDATE requests SET status='pending' WHERE status IS NULL OR status=''")
 conn.commit()
 
 class MNPForm(StatesGroup):
@@ -241,9 +243,6 @@ class BroadcastForm(StatesGroup):
 class SendIdForm(StatesGroup):
     waiting_id = State()
     waiting_msg = State()
-
-class BillingPaymentForm(StatesGroup):
-    waiting_screenshot = State()
 
 # ============================================================
 # ============ भाग 1: @sim_porting_bot =====================
@@ -321,7 +320,13 @@ async def view_req(cb:CallbackQuery):
     await cb.answer(); await cb.message.edit_text(public_row(r),parse_mode="HTML",reply_markup=InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="✅ Accept Request",callback_data=f"claim_{rid}")],[InlineKeyboardButton(text="« Back to Inbox",callback_data="btn_inbox")]]))
 
 async def payment_prompt(uid,amount,kind):
+    if not UPI_ID:
+        await sim_bot.send_message(uid, "⚠️ अभी Payment UPI ID configure नहीं है। कृपया बाद में कोशिश करें।")
+        try: await ctrl_bot.send_message(ADMIN_ID, "⚠️ UPI_ID environment variable missing. Payment collection is paused.")
+        except Exception: pass
+        return False
     await sim_bot.send_message(uid, f"💳 <b>Payment: ₹{amount}</b>\n\nUPI ID: <code>{html.escape(UPI_ID)}</code>\n\nPayment करने के बाद Screenshot इसी Private Chat में Photo के रूप में भेजें।", parse_mode="HTML")
+    return True
 
 @sim_dp.callback_query(F.data.startswith("claim_"))
 async def claim(cb:CallbackQuery):
@@ -339,14 +344,16 @@ async def claim(cb:CallbackQuery):
     if not verified:
         await cb.answer("पहले ₹1 Payment Verify करवाएँ।",show_alert=True)
         try:
-            await payment_prompt(uid,1,"initial"); await billing_state_set(uid,1,"initial")
+            ok = await payment_prompt(uid,1,"initial")
+            if ok: await billing_state_set(uid,1,"initial")
         except Exception:
             await cb.message.answer("कृपया Bot को Private Chat में /start करके फिर Inbox से Accept करें।")
         return
     if locked(uid):
         await cb.answer("पिछले महीने का Bill बाकी है।",show_alert=True)
         try:
-            await payment_prompt(uid,balance,"monthly"); await billing_state_set(uid,balance,"monthly")
+            ok = await payment_prompt(uid,balance,"monthly")
+            if ok: await billing_state_set(uid,balance,"monthly")
         except Exception:
             await cb.message.answer("कृपया Bot को Private Chat में /start करके फिर Inbox से Accept करें।")
         return
@@ -366,16 +373,21 @@ async def claim(cb:CallbackQuery):
     except Exception: logging.exception("Controller notification failed")
 
 async def billing_state_set(uid,amount,kind):
-    # Always bind payment state to the user's private chat, never a group chat.
-    from aiogram.fsm.storage.base import StorageKey
-    key=StorageKey(bot_id=sim_bot.id,chat_id=uid,user_id=uid)
-    await sim_dp.storage.set_data(key,{"payment_amount":amount,"payment_type":kind})
-    await sim_dp.storage.set_state(key,BillingPaymentForm.waiting_screenshot)
+    # Persist payment intent in SQLite so it survives bot restarts.
+    cur.execute("INSERT INTO payment_intents(user_id,amount,payment_type,created_at) VALUES(?,?,?,?) ON CONFLICT(user_id) DO UPDATE SET amount=excluded.amount,payment_type=excluded.payment_type,created_at=excluded.created_at",
+                (uid,amount,kind,datetime.utcnow().isoformat()))
+    conn.commit()
 
-@sim_dp.message(BillingPaymentForm.waiting_screenshot,F.photo)
-async def payment_photo(message:Message,state:FSMContext):
-    data=await state.get_data(); amount=int(data.get("payment_amount",0)); kind=data.get("payment_type")
-    if amount<=0 or kind not in ("initial","monthly"): await state.clear(); return await message.answer("Payment request नहीं मिला। /start करें।")
+@sim_dp.message(F.photo)
+async def payment_photo(message:Message):
+    cur.execute("SELECT amount,payment_type FROM payment_intents WHERE user_id=?", (message.from_user.id,))
+    intent=cur.fetchone()
+    if not intent:
+        return
+    amount,kind=int(intent[0]),intent[1]
+    if amount<=0 or kind not in ("initial","monthly"):
+        cur.execute("DELETE FROM payment_intents WHERE user_id=?", (message.from_user.id,)); conn.commit()
+        return await message.answer("Payment request नहीं मिला। /bill command से दोबारा शुरू करें।")
     cur.execute("SELECT id FROM billing_payments WHERE user_id=? AND status='pending' LIMIT 1",(message.from_user.id,))
     if cur.fetchone():
         await state.clear()
@@ -389,10 +401,14 @@ async def payment_photo(message:Message,state:FSMContext):
         cur.execute("UPDATE billing_payments SET status='failed' WHERE id=?", (pid,)); conn.commit()
         logging.exception("Could not forward payment screenshot to Controller Bot")
         return await message.answer("Screenshot Controller तक नहीं पहुँच पाया। कृपया थोड़ी देर बाद दोबारा भेजें।")
-    await message.answer("Screenshot मिल गया है। Verification के बाद Access चालू हो जाएगा।"); await state.clear()
+    cur.execute("DELETE FROM payment_intents WHERE user_id=?", (message.from_user.id,)); conn.commit()
+    await message.answer("Screenshot मिल गया है। Verification के बाद Access चालू हो जाएगा।")
 
-@sim_dp.message(BillingPaymentForm.waiting_screenshot)
-async def payment_photo_wrong(message:Message): await message.answer("कृपया Payment Screenshot Photo के रूप में भेजें।")
+@sim_dp.message(F.text)
+async def payment_text_hint(message:Message):
+    cur.execute("SELECT 1 FROM payment_intents WHERE user_id=?", (message.from_user.id,))
+    if cur.fetchone():
+        await message.answer("कृपया Payment Screenshot Photo के रूप में भेजें।")
 
 @sim_dp.callback_query(F.data=="pay_bill")
 async def pay_bill(cb:CallbackQuery):
@@ -414,8 +430,8 @@ async def sim_bill_cmd(message:Message):
     amount=balance if verified else 1
     kind="monthly" if verified else "initial"
     if verified and amount<=0: return await message.answer("आपका कोई Pending Bill नहीं है।")
-    await payment_prompt(uid,amount,kind)
-    await billing_state_set(uid,amount,kind)
+    ok = await payment_prompt(uid,amount,kind)
+    if ok: await billing_state_set(uid,amount,kind)
 
 @sim_dp.message(Command("my_requests"))
 async def sim_myreq_cmd(message:Message):
