@@ -7,6 +7,7 @@ import os
 import time
 from os import getenv
 from datetime import datetime
+from zoneinfo import ZoneInfo
 from threading import Thread
 from http.server import HTTPServer, BaseHTTPRequestHandler
 
@@ -183,8 +184,9 @@ conn.commit()
 cur.execute("PRAGMA table_info(requests)")
 existing = {row[1] for row in cur.fetchall()}
 for col in ['name', 'father_name', 'digipin', 'latitude', 'longitude',
-            'state', 'district', 'village', 'phone', 'contact_phone',
-            'upc_first4', 'accepted_by', 'created_at']:
+            'from_company', 'to_company', 'state', 'district', 'village',
+            'phone', 'contact_phone', 'upc_first4', 'accepted_by',
+            'status', 'created_at']:
     if col not in existing:
         try:
             cur.execute(f"ALTER TABLE requests ADD COLUMN {col} TEXT")
@@ -285,7 +287,7 @@ async def apply_page(cb:CallbackQuery):
     await cb.message.edit_text("📝 <b>Apply</b>\n\nजिस Request के लिए आवेदन करना है, उसे चुनें।",parse_mode="HTML",reply_markup=InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="📱 SIM Port",callback_data="btn_port")],[InlineKeyboardButton(text="« Back",callback_data="btn_home")]]))
 
 
-def billing_month(): return datetime.now().strftime("%Y-%m")
+def billing_month(): return datetime.now(ZoneInfo("Asia/Kolkata")).strftime("%Y-%m")
 def account(uid):
     cur.execute("SELECT first_payment_verified,balance,billing_month FROM user_accounts WHERE user_id=?",(uid,)); r=cur.fetchone()
     if not r:
@@ -296,7 +298,10 @@ def locked(uid):
     return bool(balance>0 and month and month!=billing_month())
 
 def public_row(r):
-    return f"📥 <b>Request #{r[0]}</b>\n📱 {r[1]} → {r[2]}\n📍 {r[3] or '—'} / {r[4] or '—'}\n📅 {(r[5] or '')[:10]}\nStatus: <b>{r[6]}</b>"
+    safe = lambda value: html.escape(str(value)) if value is not None else '—'
+    return (f"📥 <b>Request #{r[0]}</b>\n📱 {safe(r[1])} → {safe(r[2])}\n"
+            f"📍 {safe(r[3])} / {safe(r[4])}\n📅 {safe((r[5] or '')[:10])}\n"
+            f"Status: <b>{safe(r[6])}</b>")
 
 @sim_dp.callback_query(F.data=="btn_inbox")
 async def inbox(cb:CallbackQuery):
@@ -315,16 +320,36 @@ async def view_req(cb:CallbackQuery):
     if not r:return await cb.answer("Request उपलब्ध नहीं है।",show_alert=True)
     await cb.answer(); await cb.message.edit_text(public_row(r),parse_mode="HTML",reply_markup=InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="✅ Accept Request",callback_data=f"claim_{rid}")],[InlineKeyboardButton(text="« Back to Inbox",callback_data="btn_inbox")]]))
 
-async def payment_prompt(message,amount,kind):
-    await message.answer(f"💳 <b>Payment: ₹{amount}</b>\n\nUPI ID: <code>{UPI_ID}</code>\n\nPayment करने के बाद Screenshot इसी Chat में Photo के रूप में भेजें।",parse_mode="HTML")
+async def payment_prompt(uid,amount,kind):
+    await sim_bot.send_message(uid, f"💳 <b>Payment: ₹{amount}</b>\n\nUPI ID: <code>{html.escape(UPI_ID)}</code>\n\nPayment करने के बाद Screenshot इसी Private Chat में Photo के रूप में भेजें।", parse_mode="HTML")
 
 @sim_dp.callback_query(F.data.startswith("claim_"))
 async def claim(cb:CallbackQuery):
-    rid=int(cb.data.split("_")[1]); uid=cb.from_user.id; verified,balance,month=account(uid)
+    if not cb.message or cb.message.chat.type != "private":
+        return await cb.answer("Personal details के लिए SIM Porting Bot को Private Chat में खोलें।", show_alert=True)
+    try:
+        rid = int(cb.data.rsplit("_", 1)[1])
+    except (ValueError, IndexError):
+        return await cb.answer("Invalid Request.", show_alert=True)
+    uid=cb.from_user.id
+    cur.execute("SELECT id FROM billing_payments WHERE user_id=? AND status='pending' LIMIT 1", (uid,))
+    if cur.fetchone():
+        return await cb.answer("आपका Payment Verification में है। कृपया परिणाम का इंतज़ार करें।", show_alert=True)
+    verified,balance,month=account(uid)
     if not verified:
-        await cb.answer("पहले ₹1 Payment Verify करवाएँ।",show_alert=True); await payment_prompt(cb.message,1,"initial"); await billing_state_set(cb.message,uid,1,"initial"); return
+        await cb.answer("पहले ₹1 Payment Verify करवाएँ।",show_alert=True)
+        try:
+            await payment_prompt(uid,1,"initial"); await billing_state_set(uid,1,"initial")
+        except Exception:
+            await cb.message.answer("कृपया Bot को Private Chat में /start करके फिर Inbox से Accept करें।")
+        return
     if locked(uid):
-        await cb.answer("पिछले महीने का Bill बाकी है।",show_alert=True); await payment_prompt(cb.message,balance,"monthly"); await billing_state_set(cb.message,uid,balance,"monthly"); return
+        await cb.answer("पिछले महीने का Bill बाकी है।",show_alert=True)
+        try:
+            await payment_prompt(uid,balance,"monthly"); await billing_state_set(uid,balance,"monthly")
+        except Exception:
+            await cb.message.answer("कृपया Bot को Private Chat में /start करके फिर Inbox से Accept करें।")
+        return
     cur.execute("SELECT user_id FROM request_claims WHERE request_id=?",(rid,))
     if cur.fetchone():return await cb.answer("यह Request पहले ही Accept हो चुकी है।",show_alert=True)
     cur.execute("SELECT name,father_name,phone,contact_phone,state,district,village,digipin,upc_first4,from_company,to_company FROM requests WHERE id=? AND status='pending'",(rid,)); d=cur.fetchone()
@@ -340,10 +365,10 @@ async def claim(cb:CallbackQuery):
     try: await ctrl_bot.send_message(ADMIN_ID,f"Request #{rid} accepted by <code>{uid}</code>. ₹10 added.",parse_mode="HTML")
     except Exception: logging.exception("Controller notification failed")
 
-async def billing_state_set(message,uid,amount,kind):
-    # State is attached to the user chat, then screenshot handler consumes it.
+async def billing_state_set(uid,amount,kind):
+    # Always bind payment state to the user's private chat, never a group chat.
     from aiogram.fsm.storage.base import StorageKey
-    key=StorageKey(bot_id=sim_bot.id,chat_id=message.chat.id,user_id=uid)
+    key=StorageKey(bot_id=sim_bot.id,chat_id=uid,user_id=uid)
     await sim_dp.storage.set_data(key,{"payment_amount":amount,"payment_type":kind})
     await sim_dp.storage.set_state(key,BillingPaymentForm.waiting_screenshot)
 
@@ -358,7 +383,12 @@ async def payment_photo(message:Message,state:FSMContext):
     fid=message.photo[-1].file_id
     cur.execute("INSERT INTO billing_payments(user_id,amount,payment_type,screenshot_file_id,status,created_at) VALUES(?,?,?,?, 'pending',?)",(message.from_user.id,amount,kind,fid,datetime.utcnow().isoformat())); conn.commit(); pid=cur.lastrowid
     kb=InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="✅ Verify",callback_data=f"billok_{pid}"),InlineKeyboardButton(text="❌ Reject",callback_data=f"billno_{pid}")]])
-    await ctrl_bot.send_photo(ADMIN_ID,fid,caption=f"💳 Payment #{pid}\nUser ID: {message.from_user.id}\nAmount: ₹{amount}\nType: {kind}",reply_markup=kb)
+    try:
+        await ctrl_bot.send_photo(ADMIN_ID,fid,caption=f"💳 Payment #{pid}\nUser ID: {message.from_user.id}\nAmount: ₹{amount}\nType: {kind}",reply_markup=kb)
+    except Exception:
+        cur.execute("UPDATE billing_payments SET status='failed' WHERE id=?", (pid,)); conn.commit()
+        logging.exception("Could not forward payment screenshot to Controller Bot")
+        return await message.answer("Screenshot Controller तक नहीं पहुँच पाया। कृपया थोड़ी देर बाद दोबारा भेजें।")
     await message.answer("Screenshot मिल गया है। Verification के बाद Access चालू हो जाएगा।"); await state.clear()
 
 @sim_dp.message(BillingPaymentForm.waiting_screenshot)
@@ -366,15 +396,32 @@ async def payment_photo_wrong(message:Message): await message.answer("कृप�
 
 @sim_dp.callback_query(F.data=="pay_bill")
 async def pay_bill(cb:CallbackQuery):
-    uid=cb.from_user.id; verified,balance,month=account(uid); amount=balance if verified else 1; kind="monthly" if verified else "initial"
-    if amount<=0:return await cb.answer("कोई Pending Bill नहीं है।",show_alert=True)
-    await cb.answer(); await payment_prompt(cb.message,amount,kind); await billing_state_set(cb.message,uid,amount,kind)
+    uid=cb.from_user.id
+    if not cb.message or cb.message.chat.type != "private":
+        return await cb.answer("Private Chat में /bill command इस्तेमाल करें।", show_alert=True)
+    cur.execute("SELECT id FROM billing_payments WHERE user_id=? AND status='pending' LIMIT 1", (uid,))
+    if cur.fetchone(): return await cb.answer("Payment पहले से Verification में है।", show_alert=True)
+    verified,balance,month=account(uid); amount=balance if verified else 1; kind="monthly" if verified else "initial"
+    if verified and amount<=0:return await cb.answer("कोई Pending Bill नहीं है।",show_alert=True)
+    await cb.answer(); await payment_prompt(uid,amount,kind); await billing_state_set(uid,amount,kind)
+
+@sim_dp.message(Command("bill"))
+async def sim_bill_cmd(message:Message):
+    uid=message.from_user.id
+    cur.execute("SELECT id FROM billing_payments WHERE user_id=? AND status='pending' LIMIT 1", (uid,))
+    if cur.fetchone(): return await message.answer("आपका Payment पहले से Verification में है। कृपया परिणाम का इंतज़ार करें।")
+    verified,balance,month=account(uid)
+    amount=balance if verified else 1
+    kind="monthly" if verified else "initial"
+    if verified and amount<=0: return await message.answer("आपका कोई Pending Bill नहीं है।")
+    await payment_prompt(uid,amount,kind)
+    await billing_state_set(uid,amount,kind)
 
 @sim_dp.message(Command("my_requests"))
 async def sim_myreq_cmd(message:Message):
     cur.execute("SELECT id,from_company,to_company,status FROM requests WHERE user_id=? ORDER BY id DESC LIMIT 10",(message.from_user.id,)); rows=cur.fetchall()
     if not rows:return await message.answer("अभी आपने कोई Request Submit नहीं की है।")
-    await message.answer("📋 <b>Your Requests</b>\n\n"+"\n\n".join(f"#{r[0]} | {r[1]} → {r[2]}\nStatus: <b>{r[3]}</b>" for r in rows),parse_mode="HTML")
+    await message.answer("📋 <b>Your Requests</b>\n\n"+"\n\n".join(f"#{r[0]} | {html.escape(str(r[1] or '—'))} → {html.escape(str(r[2] or '—'))}\nStatus: <b>{html.escape(str(r[3] or '—'))}</b>" for r in rows),parse_mode="HTML")
 
 @sim_dp.message(Command("help"))
 async def sim_help_cmd(message:Message):
@@ -888,6 +935,7 @@ async def main():
         await sim_bot.set_my_commands([
             BotCommand(command="start", description="Home Page"),
             BotCommand(command="my_requests", description="My Requests"),
+            BotCommand(command="bill", description="Pay initial fee or pending bill"),
             BotCommand(command="help", description="Help"),
         ])
         await ctrl_bot.set_my_commands([
