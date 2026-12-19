@@ -311,7 +311,7 @@ async def sim_my_bill_button(cb:CallbackQuery):
         body="🧾 <b>My Bill</b>\n\nआपका Payment Verification में है।"
         buttons=[[InlineKeyboardButton(text="« Back",callback_data="btn_home")]]
     elif not verified:
-        body="🧾 <b>My Bill</b>  <b>₹ 1</b>"
+        body="<pre>🧾 My Bill                         ₹ 1</pre>"
         buttons=[[InlineKeyboardButton(text="💳 Pay Now",callback_data="pay_bill")],[InlineKeyboardButton(text="« Back",callback_data="btn_home")]]
     elif balance>0:
         body=f"🧾 <b>My Bill</b>\n\nPending Amount: <b>₹{balance}</b>"
@@ -393,8 +393,15 @@ async def payment_prompt(uid,amount,kind):
         except Exception: pass
         return False
     uri, qr_file = make_upi_qr(upi_id, amount, kind)
+    # Telegram inline URL buttons do not support the upi:// protocol.
+    # Open an HTTPS bridge page; the user taps once more there to launch a UPI app.
+    bridge_url = "https://milkscaleapp.github.io/MNP-BOTS/pay.html?" + urlencode({
+        "pa": upi_id, "pn": "MNP Service", "am": f"{amount:.2f}",
+        "cu": "INR", "tn": "SIM Porting Initial Fee" if kind == "initial" else "SIM Porting Monthly Bill"
+    })
     keyboard = InlineKeyboardMarkup(inline_keyboard=[
-        [InlineKeyboardButton(text=f"💳 Pay ₹{amount} Now", url=uri)]
+        [InlineKeyboardButton(text=f"💳 Pay ₹{amount} Now", url=bridge_url)],
+        [InlineKeyboardButton(text="📋 Copy UPI ID", callback_data="copy_upi_id")]
     ])
     caption = (
         f"💳 <b>Payment: ₹{amount}</b>\n\n"
@@ -404,6 +411,13 @@ async def payment_prompt(uid,amount,kind):
     )
     await sim_bot.send_photo(uid, qr_file, caption=caption, parse_mode="HTML", reply_markup=keyboard)
     return True
+
+@sim_dp.callback_query(F.data == "copy_upi_id")
+async def copy_upi_id(cb: CallbackQuery):
+    upi_id = get_upi_id()
+    if not upi_id:
+        return await cb.answer("UPI ID अभी सेट नहीं है।", show_alert=True)
+    await cb.answer(f"UPI ID: {upi_id}", show_alert=True)
 
 @sim_dp.callback_query(F.data.startswith("claim_"))
 async def claim(cb:CallbackQuery):
