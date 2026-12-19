@@ -274,7 +274,7 @@ async def sim_start(message: Message, state: FSMContext):
     display_name = (message.from_user.first_name or "दोस्त").replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
 
     heading = (
-        f"Welcome, <b>{display_name}</b>! SIM PORTING BOT में आपका स्वागत है।\n\n"
+        f"<b>Welcome :</b> {display_name}\n\n"
         "🏠 <b>मुख्य पेज</b>\n\n"
     )
 
