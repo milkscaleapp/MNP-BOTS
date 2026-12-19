@@ -390,7 +390,7 @@ async def payment_photo(message:Message):
         return await message.answer("Payment request नहीं मिला। /bill command से दोबारा शुरू करें।")
     cur.execute("SELECT id FROM billing_payments WHERE user_id=? AND status='pending' LIMIT 1",(message.from_user.id,))
     if cur.fetchone():
-        await state.clear()
+        cur.execute("DELETE FROM payment_intents WHERE user_id=?", (message.from_user.id,)); conn.commit()
         return await message.answer("आपका एक Payment पहले से Verification में है। कृपया उसके परिणाम का इंतज़ार करें।")
     fid=message.photo[-1].file_id
     cur.execute("INSERT INTO billing_payments(user_id,amount,payment_type,screenshot_file_id,status,created_at) VALUES(?,?,?,?, 'pending',?)",(message.from_user.id,amount,kind,fid,datetime.utcnow().isoformat())); conn.commit(); pid=cur.lastrowid
