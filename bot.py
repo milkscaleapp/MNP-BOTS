@@ -215,6 +215,11 @@ cur.execute("""CREATE TABLE IF NOT EXISTS payments (
 )""")
 conn.commit()
 
+cur.execute("""CREATE TABLE IF NOT EXISTS user_accounts (user_id INTEGER PRIMARY KEY, first_payment_verified INTEGER DEFAULT 0, balance INTEGER DEFAULT 0, billing_month TEXT, updated_at TEXT)""")
+cur.execute("""CREATE TABLE IF NOT EXISTS billing_payments (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER, amount INTEGER, payment_type TEXT, screenshot_file_id TEXT, status TEXT DEFAULT 'pending', created_at TEXT, verified_at TEXT)""")
+cur.execute("""CREATE TABLE IF NOT EXISTS request_claims (request_id INTEGER PRIMARY KEY, user_id INTEGER, amount INTEGER DEFAULT 10, created_at TEXT)""")
+conn.commit()
+
 class MNPForm(StatesGroup):
     from_to = State()
     phones = State()
@@ -242,8 +247,8 @@ class SendIdForm(StatesGroup):
     waiting_id = State()
     waiting_msg = State()
 
-class PaymentForm(StatesGroup):
-    waiting_txn = State()
+class BillingPaymentForm(StatesGroup):
+    waiting_screenshot = State()
 
 # ============================================================
 # ============ भाग 1: @sim_porting_bot =====================
@@ -267,93 +272,120 @@ def build_summary(data):
         "If everything is correct, press <b>✅ Send</b> ; otherwise press <b>✏️ Edit</b> to edit."
     )
 
+def home_kb():
+    return InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="📝 Apply",callback_data="btn_apply"),InlineKeyboardButton(text="📥 Inbox",callback_data="btn_inbox")]])
+
 @sim_dp.message(CommandStart())
 async def sim_start(message: Message, state: FSMContext):
-    cur.execute("SELECT * FROM agents WHERE agent_id=?", (message.from_user.id,))
-    is_agent = cur.fetchone()
-    display_name = (message.from_user.first_name or "दोस्त").replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+    await state.clear()
+    name=(message.from_user.first_name or "दोस्त").replace("&","&amp;").replace("<","&lt;").replace(">","&gt;")
+    await message.answer(f"<b>Welcome :</b> {name}\n\n🏠 <b>Home Page</b>",parse_mode="HTML",reply_markup=home_kb())
 
-    heading = (
-        f"<b>Welcome :</b> {display_name}\n\n"
-        "🏠 <b>Home Page</b>\n\n"
-    )
+@sim_dp.callback_query(F.data=="btn_home")
+async def go_home(cb: CallbackQuery,state:FSMContext):
+    await state.clear(); await cb.answer()
+    await cb.message.edit_text("🏠 <b>Home Page</b>",parse_mode="HTML",reply_markup=home_kb())
 
-    if is_agent:
-        kb = ReplyKeyboardMarkup(keyboard=[
-            [KeyboardButton(text="📱 New Request"), KeyboardButton(text="📋 My Jobs")],
-            [KeyboardButton(text="📊 My Earnings"), KeyboardButton(text="🏆 Top Agents")],
-            [KeyboardButton(text="💳 Make Payment")]
-        ], resize_keyboard=True)
-        await message.answer(
-            heading +
-            "📋 <b>Commands:</b>\n\n"
-            "<b>/start</b> : Home Page\n"
-            "<b>/my_requests</b> : My Requests\n"
-            "<b>/help</b> : Help",
-            parse_mode="HTML", reply_markup=kb)
-    else:
-        kb = InlineKeyboardMarkup(inline_keyboard=[
-            [InlineKeyboardButton(text="🤝 Join Agent", callback_data="btn_join"),
-             InlineKeyboardButton(text="📱 SIM Port", callback_data="btn_port")],
-            [InlineKeyboardButton(text="ℹ️ Know about Join Agent", callback_data="btn_about")],
-            [InlineKeyboardButton(text="👤 Go to Home Page", callback_data="btn_main")],
-        ])
-        await message.answer(
-            heading +
-            "📋 <b>Commands:</b>\n\n"
-            "<b>/start</b> : Go to Home Page\n"
-            "<b>/my_requests</b> : My Requests\n"
-            "<b>/help</b> : Help",
-            parse_mode="HTML", reply_markup=kb)
+@sim_dp.callback_query(F.data=="btn_apply")
+async def apply_page(cb:CallbackQuery):
+    await cb.answer()
+    await cb.message.edit_text("📝 <b>Apply</b>\n\nजिस Request के लिए आवेदन करना है, उसे चुनें।",parse_mode="HTML",reply_markup=InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="📱 SIM Port",callback_data="btn_port")],[InlineKeyboardButton(text="« Back",callback_data="btn_home")]]))
+
+
+def billing_month(): return datetime.now().strftime("%Y-%m")
+def account(uid):
+    cur.execute("SELECT first_payment_verified,balance,billing_month FROM user_accounts WHERE user_id=?",(uid,)); r=cur.fetchone()
+    if not r:
+        cur.execute("INSERT INTO user_accounts(user_id,balance,billing_month,updated_at) VALUES (?,0,?,?)",(uid,billing_month(),datetime.utcnow().isoformat())); conn.commit(); return (0,0,billing_month())
+    return r
+def locked(uid):
+    verified,balance,month=account(uid)
+    return bool(balance>0 and month and month!=billing_month())
+
+def public_row(r):
+    return f"📥 <b>Request #{r[0]}</b>\n📱 {r[1]} → {r[2]}\n📍 {r[3] or '—'} / {r[4] or '—'}\n📅 {(r[5] or '')[:10]}\nStatus: <b>{r[6]}</b>"
+
+@sim_dp.callback_query(F.data=="btn_inbox")
+async def inbox(cb:CallbackQuery):
+    await cb.answer()
+    cur.execute("SELECT id,from_company,to_company,state,district,created_at,status FROM requests WHERE status='pending' ORDER BY id DESC LIMIT 20")
+    rows=cur.fetchall()
+    if not rows:
+        return await cb.message.edit_text("📥 <b>Inbox</b>\n\nअभी कोई Request उपलब्ध नहीं है।",parse_mode="HTML",reply_markup=InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="« Back",callback_data="btn_home")]]))
+    buttons=[[InlineKeyboardButton(text=f"#{r[0]} · {r[1]} → {r[2]}",callback_data=f"view_req_{r[0]}")] for r in rows]
+    buttons.append([InlineKeyboardButton(text="« Back",callback_data="btn_home")])
+    await cb.message.edit_text("📥 <b>Inbox</b>\n\nसभी Requests की सामान्य जानकारी:",parse_mode="HTML",reply_markup=InlineKeyboardMarkup(inline_keyboard=buttons))
+
+@sim_dp.callback_query(F.data.startswith("view_req_"))
+async def view_req(cb:CallbackQuery):
+    rid=int(cb.data.rsplit("_",1)[1]); cur.execute("SELECT id,from_company,to_company,state,district,created_at,status FROM requests WHERE id=?",(rid,)); r=cur.fetchone()
+    if not r:return await cb.answer("Request उपलब्ध नहीं है।",show_alert=True)
+    await cb.answer(); await cb.message.edit_text(public_row(r),parse_mode="HTML",reply_markup=InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="✅ Accept Request",callback_data=f"claim_{rid}")],[InlineKeyboardButton(text="« Back to Inbox",callback_data="btn_inbox")]]))
+
+async def payment_prompt(message,amount,kind):
+    await message.answer(f"💳 <b>Payment: ₹{amount}</b>\n\nUPI ID: <code>{UPI_ID}</code>\n\nPayment करने के बाद Screenshot इसी Chat में Photo के रूप में भेजें।",parse_mode="HTML")
+
+@sim_dp.callback_query(F.data.startswith("claim_"))
+async def claim(cb:CallbackQuery):
+    rid=int(cb.data.split("_")[1]); uid=cb.from_user.id; verified,balance,month=account(uid)
+    if not verified:
+        await cb.answer("पहले ₹1 Payment Verify करवाएँ।",show_alert=True); await payment_prompt(cb.message,1,"initial"); await billing_state_set(cb.message,uid,1,"initial"); return
+    if locked(uid):
+        await cb.answer("पिछले महीने का Bill बाकी है।",show_alert=True); await payment_prompt(cb.message,balance,"monthly"); await billing_state_set(cb.message,uid,balance,"monthly"); return
+    cur.execute("SELECT user_id FROM request_claims WHERE request_id=?",(rid,))
+    if cur.fetchone():return await cb.answer("यह Request पहले ही Accept हो चुकी है।",show_alert=True)
+    cur.execute("SELECT name,father_name,phone,contact_phone,state,district,village,digipin,upc_first4,from_company,to_company FROM requests WHERE id=? AND status='pending'",(rid,)); d=cur.fetchone()
+    if not d:return await cb.answer("Request अब उपलब्ध नहीं है।",show_alert=True)
+    now=datetime.utcnow().isoformat(); m=billing_month()
+    cur.execute("INSERT INTO request_claims(request_id,user_id,amount,created_at) VALUES(?,?,10,?)",(rid,uid,now))
+    cur.execute("UPDATE requests SET status='claimed',accepted_by=? WHERE id=?",(uid,rid))
+    cur.execute("UPDATE user_accounts SET balance=balance+10,billing_month=CASE WHEN balance=0 THEN ? ELSE billing_month END,updated_at=? WHERE user_id=?",(m,now,uid)); conn.commit()
+    keys=["Name","Father's Name","Mobile Number","Contact Number","State","District","Village","DIGIPIN","UPC First 4 Digits","Port From","Port To"]
+    details="\n".join(f"<b>{k}:</b> {v or '—'}" for k,v in zip(keys,d))
+    await cb.answer("Accepted — ₹10 Bill added.")
+    await cb.message.answer(f"✅ <b>Request #{rid} Accepted</b>\n₹10 आपके Bill में जोड़ दिए गए हैं।\n\n🔐 <b>Personal Details</b>\n{details}",parse_mode="HTML")
+    try: await ctrl_bot.send_message(ADMIN_ID,f"Request #{rid} accepted by <code>{uid}</code>. ₹10 added.",parse_mode="HTML")
+    except Exception: logging.exception("Controller notification failed")
+
+async def billing_state_set(message,uid,amount,kind):
+    # State is attached to the user chat, then screenshot handler consumes it.
+    from aiogram.fsm.storage.base import StorageKey
+    key=StorageKey(bot_id=sim_bot.id,chat_id=message.chat.id,user_id=uid)
+    await sim_dp.storage.set_data(key,{"payment_amount":amount,"payment_type":kind})
+    await sim_dp.storage.set_state(key,BillingPaymentForm.waiting_screenshot)
+
+@sim_dp.message(BillingPaymentForm.waiting_screenshot,F.photo)
+async def payment_photo(message:Message,state:FSMContext):
+    data=await state.get_data(); amount=int(data.get("payment_amount",0)); kind=data.get("payment_type")
+    if amount<=0 or kind not in ("initial","monthly"): await state.clear(); return await message.answer("Payment request नहीं मिला। /start करें।")
+    fid=message.photo[-1].file_id
+    cur.execute("INSERT INTO billing_payments(user_id,amount,payment_type,screenshot_file_id,status,created_at) VALUES(?,?,?,?, 'pending',?)",(message.from_user.id,amount,kind,fid,datetime.utcnow().isoformat())); conn.commit(); pid=cur.lastrowid
+    kb=InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="✅ Verify",callback_data=f"billok_{pid}"),InlineKeyboardButton(text="❌ Reject",callback_data=f"billno_{pid}")]])
+    await ctrl_bot.send_photo(ADMIN_ID,fid,caption=f"💳 Payment #{pid}\nUser ID: {message.from_user.id}\nAmount: ₹{amount}\nType: {kind}",reply_markup=kb)
+    await message.answer("Screenshot मिल गया है। Verification के बाद Access चालू हो जाएगा।"); await state.clear()
+
+@sim_dp.message(BillingPaymentForm.waiting_screenshot)
+async def payment_photo_wrong(message:Message): await message.answer("कृपया Payment Screenshot Photo के रूप में भेजें।")
+
+@sim_dp.callback_query(F.data=="pay_bill")
+async def pay_bill(cb:CallbackQuery):
+    uid=cb.from_user.id; verified,balance,month=account(uid); amount=balance if verified else 1; kind="monthly" if verified else "initial"
+    if amount<=0:return await cb.answer("कोई Pending Bill नहीं है।",show_alert=True)
+    await cb.answer(); await payment_prompt(cb.message,amount,kind); await billing_state_set(cb.message,uid,amount,kind)
 
 @sim_dp.message(Command("my_requests"))
-async def sim_myreq_cmd(message: Message):
-    cur.execute("""SELECT r.id, r.name, r.from_company, r.to_company, r.status, a.name
-                   FROM requests r LEFT JOIN agents a ON r.accepted_by = a.agent_id
-                   WHERE r.user_id=? ORDER BY r.id DESC LIMIT 10""",
-                (message.from_user.id,))
-    rows = cur.fetchall()
-    if not rows:
-        return await message.answer("📭 You haven't submitted any requests yet.")
-    text = "📋 <b>Your Requests</b>\n\n"
-    for r in rows:
-        emoji = "✅" if r[4] == 'accepted' else "❌" if r[4] == 'rejected' else "⏳"
-        line = f"{emoji} #{r[0]} | {r[1]}\n{r[2]} → {r[3]}\nStatus: <b>{r[4]}</b>"
-        if r[4] == 'accepted' and r[5]:
-            line += f"\nAgent: <b>{r[5]}</b>"
-        text += line + "\n\n"
-    await message.answer(text, parse_mode="HTML")
+
+@sim_dp.message(Command("my_requests"))
+async def sim_myreq_cmd(message:Message):
+    cur.execute("SELECT id,from_company,to_company,status FROM requests WHERE user_id=? ORDER BY id DESC LIMIT 10",(message.from_user.id,)); rows=cur.fetchall()
+    if not rows:return await message.answer("अभी आपने कोई Request Submit नहीं की है।")
+    await message.answer("📋 <b>Your Requests</b>\n\n"+"\n\n".join(f"#{r[0]} | {r[1]} → {r[2]}\nStatus: <b>{r[3]}</b>" for r in rows),parse_mode="HTML")
 
 @sim_dp.message(Command("help"))
-async def sim_help_cmd(message: Message):
-    await message.answer(
-        "❓ <b>Help</b>\n\n"
-        "📱 <b>SIM Port:</b>\n"
-        "1. SIM Port पर tap करें\n"
-        "2. अपनी details fill करें\n"
-        "3. अपनी Location share करें\n\n"
-        "🤝 <b>Join Agent:</b>\n"
-        "1. Join Agent पर tap करें\n"
-        "2. अपनी details fill करें\n"
-        "3. Admin approval का wait करें\n\n"
-        "📋 <b>Commands:</b>\n\n"
-        "<b>/start</b> : Home Page\n"
-        "<b>/my_requests</b> : My Requests\n"
-        "<b>/help</b> : Help",
-        parse_mode="HTML")
+async def sim_help_cmd(message:Message):
+    await message.answer("❓ <b>Help</b>\n\nHome Page से Apply चुनें, फिर SIM Port Request भरें। Inbox में सभी Requests की सामान्य जानकारी दिखेगी। पहली बार Personal Details देखने के लिए ₹1 Payment Verify होगा। हर Accepted Request पर ₹10 Bill में जुड़ेंगे।",parse_mode="HTML")
 
-@sim_dp.callback_query(F.data == "btn_main")
-async def btn_main(cb: CallbackQuery):
-    await cb.answer("Home Page")
-    await cb.message.edit_text(
-        "🏠 <b>Home Page</b>\n\n"
-        "नीचे दिए buttons से अपना option select करें:",
-        parse_mode="HTML",
-        reply_markup=InlineKeyboardMarkup(inline_keyboard=[
-            [InlineKeyboardButton(text="📱 SIM Port", callback_data="btn_port"),
-             InlineKeyboardButton(text="🤝 Join Agent", callback_data="btn_join")],
-            [InlineKeyboardButton(text="ℹ️ Know about Join Agent", callback_data="btn_about")],
-        ]))
+# ---------- SIM Port ----------
 
 # ---------- SIM Port ----------
 @sim_dp.callback_query(F.data == "btn_port")
@@ -386,19 +418,12 @@ async def port_confirm(cb: CallbackQuery, state: FSMContext):
         parse_mode="HTML")
     await state.set_state(MNPForm.from_to)
 
-@sim_dp.callback_query(F.data == "port_back")
-async def port_back(cb: CallbackQuery, state: FSMContext):
-    await state.clear()
-    await cb.answer("Back")
-    await cb.message.edit_text(
-        "🏠 <b>Home Page</b>\n\n"
-        "नीचे दिए buttons से अपना option select करें:",
-        parse_mode="HTML",
-        reply_markup=InlineKeyboardMarkup(inline_keyboard=[
-            [InlineKeyboardButton(text="📱 SIM Port", callback_data="btn_port"),
-             InlineKeyboardButton(text="🤝 Join Agent", callback_data="btn_join")],
-            [InlineKeyboardButton(text="ℹ️ Know about Join Agent", callback_data="btn_about")],
-        ]))
+@sim_dp.callback_query(F.data=="port_back")
+async def port_back(cb:CallbackQuery,state:FSMContext):
+    await state.clear(); await cb.answer("Back")
+    await cb.message.edit_text("📝 <b>Apply</b>",parse_mode="HTML",reply_markup=InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="📱 SIM Port",callback_data="btn_port")],[InlineKeyboardButton(text="« Back",callback_data="btn_home")]]))
+
+
 
 @sim_dp.message(MNPForm.from_to)
 async def user_from_to(message: Message, state: FSMContext):
@@ -518,306 +543,18 @@ async def edit_field(cb: CallbackQuery, state: FSMContext):
         await state.set_state(st)
 
 @sim_dp.callback_query(F.data == "req_send")
-async def req_send(cb: CallbackQuery, state: FSMContext):
-    await cb.answer("Submitting...")
-    data = await state.get_data()
-    uid = cb.from_user.id
-    uname = cb.from_user.full_name
-
-    cur.execute("""INSERT INTO requests 
-        (user_id, user_name, name, father_name, digipin, latitude, longitude,
-         from_company, to_company, state, district, village,
-         phone, contact_phone, upc_first4, status, created_at)
-        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'pending',?)""",
-        (uid, uname, data.get("name"), data.get("father_name"), data.get("digipin"),
-         data.get("latitude"), data.get("longitude"),
-         data.get("from_company"), data.get("to_company"),
-         data.get("state"), data.get("district"), data.get("village"),
-         data.get("phone"), data.get("contact_phone"), data.get("upc_first4"),
-         datetime.utcnow().isoformat()))
-    conn.commit()
-    req_id = cur.lastrowid
-
-    await cb.message.edit_text(
-        "✅ <b>Sent successfully to all agents!</b>\n\n"
-        "An Agent will contact you soon. 🙏\n\n"
-        f"🆔 Request #{req_id}",
-        parse_mode="HTML")
-
-    # सभी एडमिन/बॉस को भेजें
-    kb = InlineKeyboardMarkup(inline_keyboard=[
-        [
-            InlineKeyboardButton(text="✅ Accept", callback_data=f"accept_{req_id}"),
-            InlineKeyboardButton(text="📢 Agent", callback_data=f"public_{req_id}"),
-        ],
-        [InlineKeyboardButton(text="❌ Reject", callback_data=f"reject_{req_id}")],
-    ])
-    maps_link = f"https://maps.google.com/?q={data.get('latitude')},{data.get('longitude')}"
-    text = (
-        f"📥 <b>New Request #{req_id}</b>\n\n"
-        f"👤 {data.get('name')} / {data.get('father_name')}\n"
-        f"📍 DIGIPIN: <code>{data.get('digipin') or 'N/A'}</code>\n"
-        f"🗺️ <a href='{maps_link}'>View on Google Maps</a>\n"
-        f"🔢 UPC: {data.get('upc_first4')}\n"
-        f"📱 {data.get('from_company')} → {data.get('to_company')}\n"
-        f"🏙️ {data.get('state')} / {data.get('district')} / {data.get('village')}\n"
-        f"📞 Porting Number: {data.get('phone')}\n"
-        f"📞 Contact Number: {data.get('contact_phone')}\n"
-        f"🙍 {uname} (<code>{uid}</code>)"
-    )
-    targets = [ADMIN_ID] + load_roles()["bosses"]
-    for t in targets:
-        try:
-            await ctrl_bot.send_message(t, text, parse_mode="HTML", reply_markup=kb)
-        except Exception as e:
-            logging.warning(e)
+async def req_send(cb:CallbackQuery,state:FSMContext):
+    await cb.answer("Submitting..."); data=await state.get_data(); uid=cb.from_user.id
+    cur.execute("""INSERT INTO requests (user_id,user_name,name,father_name,digipin,latitude,longitude,from_company,to_company,state,district,village,phone,contact_phone,upc_first4,status,created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'pending',?)""",(uid,cb.from_user.full_name,data.get("name"),data.get("father_name"),data.get("digipin"),data.get("latitude"),data.get("longitude"),data.get("from_company"),data.get("to_company"),data.get("state"),data.get("district"),data.get("village"),data.get("phone"),data.get("contact_phone"),data.get("upc_first4"),datetime.utcnow().isoformat())); conn.commit(); rid=cur.lastrowid
+    await cb.message.edit_text(f"✅ आपकी Request #{rid} Submit हो गई है।",parse_mode="HTML")
+    try: await ctrl_bot.send_message(ADMIN_ID,f"📥 New Request #{rid}\n{data.get('from_company')} → {data.get('to_company')}\n{data.get('state')} / {data.get('district')}")
+    except Exception: logging.exception("Controller notification failed")
     await state.clear()
 
-# ---------- Join Agent ----------
-@sim_dp.callback_query(F.data == "btn_join")
-async def start_join(callback: CallbackQuery, state: FSMContext):
-    await callback.answer()
-    kb = InlineKeyboardMarkup(inline_keyboard=[
-        [
-            InlineKeyboardButton(text="« Back", callback_data="join_back"),
-            InlineKeyboardButton(text="✅ Confirm", callback_data="join_confirm"),
-        ],
-    ])
-    await callback.message.edit_text(
-        "📋 <b>Agent जॉइन Request</b>\n\n"
-        "नीचे दी गई details fill करें 👇\n\n"
-        "1️⃣ <b>Full Name</b>\n\n"
-        "2️⃣ <b>Mobile Number</b>\n\n"
-        "3️⃣ <b>State</b>\n\n"
-        "4️⃣ <b>District</b>\n\n"
-        "5️⃣ <b>Village</b>\n\n"
-        "6️⃣ <b>Skills (Companies)</b>\n\n"
-        "अगर आप Agree हैं, तो <b>Confirm</b> दबाएँ ✅",
-        parse_mode="HTML", reply_markup=kb)
+# Agent registration and Agent dashboard are retired. Existing legacy database tables are preserved.
 
-@sim_dp.callback_query(F.data == "join_confirm")
-async def join_confirm(cb: CallbackQuery, state: FSMContext):
-    await cb.answer()
-    await cb.message.answer("आप Agent के रूप में apply कर रहे हैं। Please अपना Full Name enter करें:")
-    await state.set_state(AgentForm.name)
-
-@sim_dp.callback_query(F.data == "join_back")
-async def join_back(cb: CallbackQuery, state: FSMContext):
-    await state.clear()
-    await cb.answer("Back")
-    await cb.message.edit_text(
-        "🏠 <b>Home Page</b>\n\n"
-        "नीचे दिए buttons से अपना option select करें:",
-        parse_mode="HTML",
-        reply_markup=InlineKeyboardMarkup(inline_keyboard=[
-            [InlineKeyboardButton(text="📱 SIM Port", callback_data="btn_port"),
-             InlineKeyboardButton(text="🤝 Join Agent", callback_data="btn_join")],
-            [InlineKeyboardButton(text="ℹ️ Know about Join Agent", callback_data="btn_about")],
-        ]))
-
-@sim_dp.callback_query(F.data == "btn_about")
-async def about_agent(callback: CallbackQuery):
-    await callback.message.answer(
-        "🤝 <b>How to become an Agent?</b>\n\n"
-        "1. 'Join Agent' पर click करें।\n"
-        "2. अपनी details fill करें।\n"
-        "3. Approval के बाद काम शुरू करें।",
-        parse_mode="HTML")
-    await callback.answer()
-
-# ---------- Agent फॉर्म ----------
-@sim_dp.message(AgentForm.name)
-async def agent_name(message: Message, state: FSMContext):
-    await state.update_data(name=message.text)
-    await message.answer("अपना 10-digit Mobile Number enter करें:")
-    await state.set_state(AgentForm.phone)
-
-@sim_dp.message(AgentForm.phone)
-async def agent_phone(message: Message, state: FSMContext):
-    await state.update_data(phone=message.text)
-    await message.answer("आप किस State में service देते हैं?")
-    await state.set_state(AgentForm.state)
-
-@sim_dp.message(AgentForm.state)
-async def agent_state(message: Message, state: FSMContext):
-    await state.update_data(state=message.text)
-    await message.answer("आप किन Districts में service देते हैं?")
-    await state.set_state(AgentForm.district)
-
-@sim_dp.message(AgentForm.district)
-async def agent_district(message: Message, state: FSMContext):
-    await state.update_data(district=message.text)
-    await message.answer("आप किन Villages में service देते हैं?")
-    await state.set_state(AgentForm.village)
-
-@sim_dp.message(AgentForm.village)
-async def agent_village(message: Message, state: FSMContext):
-    await state.update_data(village=message.text)
-    kb = InlineKeyboardMarkup(inline_keyboard=[
-        [InlineKeyboardButton(text="All", callback_data="skill_all"),
-         InlineKeyboardButton(text="Jio", callback_data="skill_jio")],
-        [InlineKeyboardButton(text="Airtel", callback_data="skill_airtel"),
-         InlineKeyboardButton(text="Vi", callback_data="skill_vi")],
-    ])
-    await message.answer("आप किन companies में port कर सकते हैं?", reply_markup=kb)
-    await state.set_state(AgentForm.skill)
-
-@sim_dp.callback_query(F.data.startswith("skill_"))
-async def agent_skill(callback: CallbackQuery, state: FSMContext):
-    skill = callback.data.replace("skill_", "")
-    data = await state.get_data()
-    agent_id = callback.from_user.id
-    name = data.get("name")
-    phone = data.get("phone")
-    cur.execute("""INSERT OR REPLACE INTO agents 
-        (agent_id, name, phone, skill, state, district, village, status)
-        VALUES (?, ?, ?, ?, ?, ?, ?, 'pending')""",
-        (agent_id, name, phone, skill, data.get("state"), data.get("district"), data.get("village")))
-    conn.commit()
-
-    text = (f"🆕 <b>New Agent Request</b>\n\n"
-            f"👤 Name: {name}\n📞 Phone: {phone}\n"
-            f"🏙️ State: {data.get('state')}\n🏙️ District: {data.get('district')}\n"
-            f"🏡 Village: {data.get('village')}\n🎯 Skills: {skill}\n"
-            f"🆔 ID: <code>{agent_id}</code>")
-    kb = InlineKeyboardMarkup(inline_keyboard=[
-        [InlineKeyboardButton(text="✅ Approve", callback_data=f"approve_{agent_id}"),
-         InlineKeyboardButton(text="❌ Reject", callback_data=f"reject_agent_{agent_id}")],
-    ])
-    await ctrl_bot.send_message(ADMIN_ID, text, parse_mode="HTML", reply_markup=kb)
-    await callback.message.answer("✅ Details Admin को successfully भेज दी गई हैं।")
-    await state.clear()
-    await callback.answer()
-
-# ---------- Agent डैशबोर्ड ----------
-@sim_dp.message(F.text == "📱 New Request")
-async def agent_new_request(message: Message, state: FSMContext):
-    await message.answer("Please बताएं, आप currently किस company का SIM use कर रहे हैं?")
-    await state.set_state(MNPForm.from_to)
-
-@sim_dp.message(F.text == "📋 My Jobs")
-async def view_jobs(message: Message):
-    cur.execute("SELECT job_id, user_name, user_phone, user_location, status FROM jobs WHERE agent_id=? ORDER BY job_id DESC",
-                (message.from_user.id,))
-    jobs = cur.fetchall()
-    if not jobs:
-        return await message.answer("📭 No jobs available.")
-    for job_id, u_name, u_phone, u_loc, status in jobs:
-        emoji = "✅" if status == 'accepted' else "⏳"
-        kb = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="🗺️ View User Location", url=u_loc)]])
-        await message.answer(f"{emoji} <b>Job #{job_id}</b>\n👤 User: {u_name}\n📱 Phone: {u_phone}\nStatus: {status}",
-                             reply_markup=kb, parse_mode="HTML")
-
-@sim_dp.message(F.text == "📊 My Earnings")
-async def view_stats(message: Message):
-    agent_id = message.from_user.id
-    cur.execute("SELECT balance, total_jobs FROM agents WHERE agent_id=?", (agent_id,))
-    res = cur.fetchone()
-    if not res:
-        return await message.answer("❌ You are not registered as an Agent.")
-    balance, total_jobs = res
-    today = datetime.now().strftime('%Y-%m-%d')
-    cur.execute("SELECT COUNT(*) FROM jobs WHERE agent_id=? AND date=? AND status='accepted'", (agent_id, today))
-    today_jobs = cur.fetchone()[0]
-    month = datetime.now().strftime('%Y-%m')
-    cur.execute("SELECT COUNT(*) FROM jobs WHERE agent_id=? AND strftime('%Y-%m', date)=? AND status='accepted'", (agent_id, month))
-    month_jobs = cur.fetchone()[0]
-    cur.execute("SELECT amount, txn_id, status, created_at FROM payments WHERE agent_id=? ORDER BY id DESC LIMIT 5",
-                (agent_id,))
-    pays = cur.fetchall()
-    pay_text = ""
-    if pays:
-        pay_text = "\n💳 <b>Recent Payments:</b>\n"
-        for p in pays:
-            pay_text += f"• ₹{p[0]} | {p[2]} | <code>{p[1]}</code>\n"
-    await message.answer(
-        f"📊 <b>Your Earnings</b>\n\n"
-        f"💰 Total Due: ₹{balance}\n✅ Total Jobs: {total_jobs}\n\n"
-        f"📅 Today's Jobs: {today_jobs}\n🗓️ This Month's Jobs: {month_jobs}"
-        + pay_text,
-        parse_mode="HTML")
-
-@sim_dp.message(F.text == "🏆 Top Agents")
-async def top_agents_agent_view(message: Message):
-    cur.execute("SELECT name, state, total_jobs FROM agents WHERE status='active' ORDER BY total_jobs DESC LIMIT 5")
-    top = cur.fetchall()
-    if not top:
-        return await message.answer("No Agents found.")
-    msg = "🏆 <b>Top 5 Agents</b>\n\n"
-    for i, a in enumerate(top, 1):
-        msg += f"{i}. {a[0]} ({a[1]}) - {a[2]} Jobs\n"
-    await message.answer(msg, parse_mode="HTML")
-
-@sim_dp.message(F.text == "💳 Make Payment")
-async def payment_qr(message: Message, state: FSMContext):
-    kb = InlineKeyboardMarkup(inline_keyboard=[
-        [InlineKeyboardButton(text="💰 Pay Full Due", callback_data="pay_full")],
-        [InlineKeyboardButton(text="« Back", callback_data="pay_back")],
-    ])
-    await message.answer(
-        "💳 <b>Payment</b>\n\n"
-        "नीचे 'Pay Full Due' button दबाकर payment करें। UPI ID: " + UPI_ID + "\n\n"
-        "Payment के बाद Transaction ID भेजें। Admin उसे verify करेगा।",
-        parse_mode="HTML", reply_markup=kb)
-
-@sim_dp.callback_query(F.data == "pay_full")
-async def pay_full(cb: CallbackQuery, state: FSMContext):
-    await cb.answer()
-    agent_id = cb.from_user.id
-    cur.execute("SELECT balance FROM agents WHERE agent_id=?", (agent_id,))
-    row = cur.fetchone()
-    if not row or row[0] <= 0:
-        return await cb.message.answer("✅ You have no pending dues.")
-    balance = row[0]
-    await cb.message.answer(
-        f"💰 <b>Total Due: ₹{balance}</b>\n\n"
-        f"UPI ID <code>{UPI_ID}</code> पर ₹{balance} भेजें।\n\n"
-        f"Payment के बाद अपना <b>Transaction ID</b> भेजें:",
-        parse_mode="HTML")
-    await state.update_data(pay_amount=balance)
-    await state.set_state(PaymentForm.waiting_txn)
-
-@sim_dp.callback_query(F.data == "pay_back")
-async def pay_back(cb: CallbackQuery):
-    await cb.answer("Back")
-    try:
-        await cb.message.delete()
-    except Exception:
-        pass
-
-@sim_dp.message(PaymentForm.waiting_txn)
-async def payment_txn(message: Message, state: FSMContext):
-    txn = message.text.strip()
-    data = await state.get_data()
-    amount = data.get("pay_amount", 0)
-    agent_id = message.from_user.id
-    cur.execute("""INSERT INTO payments (agent_id, amount, txn_id, status, created_at)
-        VALUES (?, ?, ?, 'pending', ?)""",
-        (agent_id, amount, txn, datetime.utcnow().isoformat()))
-    conn.commit()
-    await message.answer(
-        f"✅ Payment Submitted:\n₹{amount} | <code>{txn}</code>\n\n"
-        "Admin verification के बाद आपका due update हो जाएगा।",
-        parse_mode="HTML")
-    await state.clear()
-
-    cur.execute("SELECT name, phone FROM agents WHERE agent_id=?", (agent_id,))
-    arow = cur.fetchone()
-    name = arow[0] if arow else "?"
-    phone = arow[1] if arow else "?"
-    cur.execute("SELECT id FROM payments ORDER BY id DESC LIMIT 1")
-    pay_id = cur.fetchone()[0]
-    kb = InlineKeyboardMarkup(inline_keyboard=[
-        [InlineKeyboardButton(text="✅ Confirm Payment", callback_data=f"payok_{pay_id}"),
-         InlineKeyboardButton(text="❌ Reject", callback_data=f"payno_{pay_id}")],
-    ])
-    await ctrl_bot.send_message(ADMIN_ID,
-        f"💰 <b>नया Payment</b>\n\n"
-        f"👤 Agent: {name} ({phone})\n"
-        f"💵 Amount: ₹{amount}\n"
-        f"🧾 TXN: <code>{txn}</code>\n"
-        f"🆔 ID: <code>{agent_id}</code>",
-        parse_mode="HTML", reply_markup=kb)
+# ============================================================
+# ============ भाग 2: @port_controller_bot
 
 # ============================================================
 # ============ भाग 2: @port_controller_bot ================
@@ -831,8 +568,8 @@ def ctrl_main_kb(uid: int) -> InlineKeyboardMarkup:
     if is_owner(uid):
         buttons.append([InlineKeyboardButton(text="👔 Boss", callback_data="ctrl_bossmenu"),
                         InlineKeyboardButton(text="🤝 Helper", callback_data="ctrl_helmenu")])
-        buttons.append([InlineKeyboardButton(text="💳 Payment", callback_data="ctrl_payments"),
-                        InlineKeyboardButton(text="👥 Agents", callback_data="ctrl_agents")])
+        buttons.append([InlineKeyboardButton(text="💳 Payments", callback_data="ctrl_payments"),
+                        InlineKeyboardButton(text="🧾 User Bills", callback_data="ctrl_user_bills")])
         buttons.append([InlineKeyboardButton(text="⚙️ Settings", callback_data="ctrl_settings"),
                         InlineKeyboardButton(text="📢 Broadcast", callback_data="ctrl_broadcast")])
         buttons.append([InlineKeyboardButton(text="✉️ Message a Telegram ID", callback_data="ctrl_sendid")])
@@ -892,22 +629,22 @@ async def ctrl_analytics(cb: CallbackQuery):
         return await cb.answer("⛔ Access denied", show_alert=True)
     cur.execute("SELECT COUNT(*) FROM requests")
     total_req = cur.fetchone()[0]
-    cur.execute("SELECT COUNT(*) FROM requests WHERE status='accepted'")
+    cur.execute("SELECT COUNT(*) FROM request_claims")
     total_acc = cur.fetchone()[0]
     cur.execute("SELECT COUNT(*) FROM requests WHERE status='rejected'")
     total_rej = cur.fetchone()[0]
-    cur.execute("SELECT COUNT(*) FROM agents WHERE status='active'")
+    cur.execute("SELECT COUNT(*) FROM user_accounts")
     total_agents = cur.fetchone()[0]
-    cur.execute("SELECT SUM(balance) FROM agents")
+    cur.execute("SELECT SUM(balance) FROM user_accounts")
     total_bal = cur.fetchone()[0] or 0
-    cur.execute("SELECT SUM(amount) FROM payments WHERE status='confirmed'")
+    cur.execute("SELECT SUM(amount) FROM billing_payments WHERE status='verified'")
     total_paid = cur.fetchone()[0] or 0
     await cb.message.answer(
         f"📈 <b>Analytics</b>\n\n"
         f"📥 Total Request: {total_req}\n"
         f"✅ Accept: {total_acc}\n"
         f"❌ Reject: {total_rej}\n"
-        f"👥 Active Agents: {total_agents}\n"
+        f"👥 Billing Users: {total_agents}\n"
         f"💰 Total Due: ₹{total_bal}\n"
         f"💳 Total Payments: ₹{total_paid}",
         parse_mode="HTML")
@@ -933,37 +670,45 @@ async def ctrl_helmenu(cb: CallbackQuery):
     await cb.message.answer(text, parse_mode="HTML")
     await cb.answer()
 
-@ctrl_dp.callback_query(F.data == "ctrl_payments")
-async def ctrl_payments(cb: CallbackQuery):
-    if not is_owner(cb.from_user.id):
-        return await cb.answer("⛔ Owner only", show_alert=True)
-    cur.execute("""SELECT p.id, p.agent_id, a.name, p.amount, p.txn_id, p.status, p.created_at
-                   FROM payments p LEFT JOIN agents a ON p.agent_id = a.agent_id
-                   ORDER BY p.id DESC LIMIT 20""")
-    rows = cur.fetchall()
-    if not rows:
-        return await cb.message.answer("No payments found.")
-    text = "💳 <b>Latest 20 Payments</b>\n\n"
-    for r in rows:
-        mark = "✅" if r[5] == 'confirmed' else "⏳"
-        text += f"{mark} #{r[0]} | {r[2] or r[1]}\n₹{r[3]} | <code>{r[4]}</code>\n\n"
-    await cb.message.answer(text, parse_mode="HTML")
-    await cb.answer()
+@ctrl_dp.callback_query(F.data=="ctrl_payments")
+async def ctrl_payments(cb:CallbackQuery):
+    if not is_owner(cb.from_user.id): return await cb.answer("⛔ Owner only",show_alert=True)
+    cur.execute("SELECT id,user_id,amount,payment_type,status FROM billing_payments ORDER BY id DESC LIMIT 20"); rows=cur.fetchall()
+    if not rows:return await cb.message.answer("अभी कोई Payment नहीं है।")
+    await cb.message.answer("💳 <b>Latest Payments</b>\n\n"+"\n\n".join(f"#{r[0]} | User <code>{r[1]}</code>\n₹{r[2]} | {r[3]} | {r[4]}" for r in rows),parse_mode="HTML"); await cb.answer()
 
-@ctrl_dp.callback_query(F.data == "ctrl_agents")
-async def ctrl_agents(cb: CallbackQuery):
-    if not is_owner(cb.from_user.id):
-        return await cb.answer("⛔ Owner only", show_alert=True)
-    cur.execute("SELECT agent_id, name, phone, status, total_jobs, balance FROM agents ORDER BY total_jobs DESC LIMIT 20")
-    rows = cur.fetchall()
-    if not rows:
-        return await cb.message.answer("No agents found.")
-    text = "👥 <b>Agents List</b>\n\n"
-    for r in rows:
-        mark = "🟢" if r[3] == 'active' else "⏳"
-        text += f"{mark} {r[1]} | 📞 {r[2]}\n✅ {r[4]} Jobs | 💰 ₹{r[5]}\n🆔 <code>{r[0]}</code>\n\n"
-    await cb.message.answer(text, parse_mode="HTML")
-    await cb.answer()
+@ctrl_dp.callback_query(F.data=="ctrl_user_bills")
+async def ctrl_user_bills(cb:CallbackQuery):
+    if not is_owner(cb.from_user.id): return await cb.answer("⛔ Owner only",show_alert=True)
+    cur.execute("SELECT user_id,first_payment_verified,balance,billing_month FROM user_accounts ORDER BY balance DESC LIMIT 50"); rows=cur.fetchall()
+    if not rows:return await cb.message.answer("अभी कोई User Bill नहीं है।")
+    await cb.message.answer("🧾 <b>User Bills</b>\n\n"+"\n\n".join(f"User ID: <code>{r[0]}</code>\nFirst Payment: {'Verified' if r[1] else 'Pending'}\nBill: ₹{r[2]}\nMonth: {r[3]}" for r in rows),parse_mode="HTML"); await cb.answer()
+
+@ctrl_dp.callback_query(F.data.startswith("billok_"))
+async def bill_ok(cb:CallbackQuery):
+    if not is_owner(cb.from_user.id): return await cb.answer("Owner only",show_alert=True)
+    pid=int(cb.data.rsplit("_",1)[1]); cur.execute("SELECT user_id,amount,payment_type,status FROM billing_payments WHERE id=?",(pid,)); r=cur.fetchone()
+    if not r or r[3]!="pending":return await cb.answer("पहले ही Process हो चुका है।",show_alert=True)
+    uid,amount,kind,_=r; now=datetime.utcnow().isoformat()
+    if kind=="initial":
+        cur.execute("INSERT INTO user_accounts(user_id,first_payment_verified,balance,billing_month,updated_at) VALUES(?,1,0,?,?) ON CONFLICT(user_id) DO UPDATE SET first_payment_verified=1,updated_at=excluded.updated_at",(uid,billing_month(),now))
+    else: cur.execute("UPDATE user_accounts SET balance=MAX(0,balance-?),billing_month=?,updated_at=? WHERE user_id=?",(amount,billing_month(),now,uid))
+    cur.execute("UPDATE billing_payments SET status='verified',verified_at=? WHERE id=?",(now,pid)); conn.commit()
+    try: await sim_bot.send_message(uid,"✅ आपका Payment Verify हो गया है। अब आप Requests की Personal Details देख सकते हैं।")
+    except Exception: pass
+    await cb.answer("Verified"); await cb.message.edit_caption((cb.message.caption or "")+"\n\n✅ VERIFIED")
+
+@ctrl_dp.callback_query(F.data.startswith("billno_"))
+async def bill_no(cb:CallbackQuery):
+    if not is_owner(cb.from_user.id): return await cb.answer("Owner only",show_alert=True)
+    pid=int(cb.data.rsplit("_",1)[1]); cur.execute("SELECT user_id,amount,status FROM billing_payments WHERE id=?",(pid,)); r=cur.fetchone()
+    if not r or r[2]!="pending":return await cb.answer("पहले ही Process हो चुका है।",show_alert=True)
+    cur.execute("UPDATE billing_payments SET status='rejected' WHERE id=?",(pid,)); conn.commit()
+    try: await sim_bot.send_message(r[0],f"❌ आपका ₹{r[1]} Payment Verify नहीं हुआ। कृपया सही Screenshot भेजें।")
+    except Exception: pass
+    await cb.answer("Rejected"); await cb.message.edit_caption((cb.message.caption or "")+"\n\n❌ REJECTED")
+
+def settings_kb():
 
 def settings_kb():
     s = load_settings()
@@ -1133,121 +878,9 @@ async def listhelper(message: Message):
     text = "🤝 Helpers:\n" + ("\n".join(f"• <code>{h}</code>" for h in data["helpers"]) or "None")
     await message.answer(text, parse_mode="HTML")
 
-@ctrl_dp.callback_query(F.data.startswith("accept_"))
-async def admin_accept(cb: CallbackQuery):
-    if not is_admin_staff(cb.from_user.id):
-        return await cb.answer("⛔", show_alert=True)
-    req_id = int(cb.data.split("_")[1])
-    cur.execute("UPDATE requests SET status='accepted', accepted_by=? WHERE id=?", (cb.from_user.id, req_id)); conn.commit()
-    cur.execute("SELECT user_id FROM requests WHERE id=?", (req_id,)); row = cur.fetchone()
-    if row:
-        try: await sim_bot.send_message(row[0], "✅ Your request has been accepted. An Agent will contact you soon.")
-        except: pass
-    await cb.answer("Accepted")
-    try:
-        if cb.message.caption is not None:
-            await cb.message.edit_caption(caption=cb.message.caption + f"\n\n✅ {cb.from_user.full_name} accepted this request")
-        elif cb.message.text:
-            await cb.message.edit_text(cb.message.text + f"\n\n✅ {cb.from_user.full_name} accepted this request")
-    except Exception:
-        pass
+# Legacy Agent and request approval handlers retired; Controller Bot is used for payment verification.
 
-@ctrl_dp.callback_query(F.data.startswith("public_"))
-async def admin_public(cb: CallbackQuery):
-    if not is_admin_staff(cb.from_user.id):
-        return await cb.answer("⛔", show_alert=True)
-    req_id = int(cb.data.split("_")[1])
-    cur.execute("UPDATE requests SET status='public' WHERE id=?", (req_id,)); conn.commit()
-    await cb.answer("Shared with Agents")
-    cur.execute("SELECT agent_id FROM agents WHERE status='active'")
-    agents = cur.fetchall()
-    for (aid,) in agents:
-        cur.execute("UPDATE agents SET balance = balance + 10, total_jobs = total_jobs + 1 WHERE agent_id=?", (aid,))
-        conn.commit()
-        try:
-            await sim_bot.send_message(aid, f"📥 New Request #{req_id}\nPlease accept this request.")
-        except: pass
-    try:
-        if cb.message.caption is not None:
-            await cb.message.edit_caption(caption=cb.message.caption + "\n\n📢 Shared with Agents")
-        elif cb.message.text:
-            await cb.message.edit_text(cb.message.text + "\n\n📢 Shared with Agents")
-    except Exception:
-        pass
-
-@ctrl_dp.callback_query(F.data.startswith("reject_"))
-async def admin_reject(cb: CallbackQuery):
-    if not is_admin_staff(cb.from_user.id):
-        return await cb.answer("⛔", show_alert=True)
-    req_id = int(cb.data.split("_")[1])
-    cur.execute("UPDATE requests SET status='rejected' WHERE id=?", (req_id,)); conn.commit()
-    cur.execute("SELECT user_id FROM requests WHERE id=?", (req_id,)); row = cur.fetchone()
-    if row:
-        try: await sim_bot.send_message(row[0], "❌ Request rejected.")
-        except: pass
-    await cb.answer("Rejected")
-    try:
-        if cb.message.caption is not None:
-            await cb.message.edit_caption(caption=cb.message.caption + f"\n\n❌ {cb.from_user.full_name} rejected this request")
-        elif cb.message.text:
-            await cb.message.edit_text(cb.message.text + f"\n\n❌ {cb.from_user.full_name} rejected this request")
-    except Exception:
-        pass
-
-@ctrl_dp.callback_query(F.data.startswith("approve_"))
-async def admin_approve_agent(cb: CallbackQuery):
-    if not is_admin_staff(cb.from_user.id):
-        return await cb.answer("⛔", show_alert=True)
-    agent_id = int(cb.data.split("_")[1])
-    cur.execute("UPDATE agents SET status='active' WHERE agent_id=?", (agent_id,))
-    conn.commit()
-    await cb.message.edit_text(cb.message.text + "\n\n✅ Approved")
-    try: await sim_bot.send_message(agent_id, "🎉 Your Agent application is approved! Send /start to continue.")
-    except: pass
-    await cb.answer()
-
-@ctrl_dp.callback_query(F.data.startswith("reject_agent_"))
-async def admin_reject_agent(cb: CallbackQuery):
-    if not is_admin_staff(cb.from_user.id):
-        return await cb.answer("⛔", show_alert=True)
-    agent_id = int(cb.data.split("_")[-1])
-    cur.execute("DELETE FROM agents WHERE agent_id=?", (agent_id,))
-    conn.commit()
-    await cb.message.edit_text(cb.message.text + "\n\n❌ Rejected")
-    await cb.answer()
-
-@ctrl_dp.callback_query(F.data.startswith("payok_"))
-async def admin_payok(cb: CallbackQuery):
-    if not is_admin_staff(cb.from_user.id):
-        return await cb.answer("⛔", show_alert=True)
-    pay_id = int(cb.data.split("_")[1])
-    cur.execute("SELECT agent_id, amount FROM payments WHERE id=?", (pay_id,))
-    row = cur.fetchone()
-    if not row:
-        return await cb.answer("Payment not found")
-    agent_id, amount = row
-    cur.execute("UPDATE payments SET status='confirmed' WHERE id=?", (pay_id,))
-    cur.execute("UPDATE agents SET balance = MAX(0, balance - ?) WHERE agent_id=?", (amount, agent_id))
-    conn.commit()
-    await cb.message.edit_text(cb.message.text + "\n\n✅ Payment Approved (balance updated)")
-    try: await sim_bot.send_message(agent_id, f"✅ Your payment of ₹{amount} has been approved. Your balance is updated.")
-    except: pass
-    await cb.answer()
-
-@ctrl_dp.callback_query(F.data.startswith("payno_"))
-async def admin_payno(cb: CallbackQuery):
-    if not is_admin_staff(cb.from_user.id):
-        return await cb.answer("⛔", show_alert=True)
-    pay_id = int(cb.data.split("_")[1])
-    cur.execute("SELECT agent_id, amount FROM payments WHERE id=?", (pay_id,))
-    row = cur.fetchone()
-    cur.execute("UPDATE payments SET status='rejected' WHERE id=?", (pay_id,))
-    conn.commit()
-    await cb.message.edit_text(cb.message.text + "\n\n❌ Payment Rejected")
-    if row:
-        try: await sim_bot.send_message(row[0], f"❌ Your payment of ₹{row[1]} was rejected.")
-        except: pass
-    await cb.answer()
+class HealthHandler(BaseHTTPRequestHandler):
 
 class HealthHandler(BaseHTTPRequestHandler):
     def do_GET(self):
