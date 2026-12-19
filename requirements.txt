@@ -1,2 +1,3 @@
 aiogram
 digipinpy
+qrcode[pil]
