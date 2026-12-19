@@ -267,7 +267,10 @@ def build_summary(data):
     )
 
 def home_kb():
-    return InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="📥 Inbox",callback_data="btn_inbox"),InlineKeyboardButton(text="📝 Apply",callback_data="btn_apply")]])
+    return InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text="📥 Inbox",callback_data="btn_inbox"),InlineKeyboardButton(text="📝 Apply",callback_data="btn_apply")],
+        [InlineKeyboardButton(text="📋 My Requests",callback_data="btn_my_requests"),InlineKeyboardButton(text="🧾 My Bill",callback_data="btn_my_bill")]
+    ])
 
 @sim_dp.message(CommandStart())
 async def sim_start(message: Message, state: FSMContext):
@@ -280,6 +283,36 @@ async def go_home(cb: CallbackQuery,state:FSMContext):
     await state.clear(); await cb.answer()
     name=(cb.from_user.first_name or "दोस्त").replace("&","&amp;").replace("<","&lt;").replace(">","&gt;")
     await cb.message.edit_text(f"<b>Hello :</b> {name}\n\n🏠 <b>Home Page</b>",parse_mode="HTML",reply_markup=home_kb())
+
+@sim_dp.callback_query(F.data=="btn_my_requests")
+async def sim_myreq_button(cb:CallbackQuery):
+    cur.execute("SELECT id,from_company,to_company,status FROM requests WHERE user_id=? ORDER BY id DESC LIMIT 10",(cb.from_user.id,)); rows=cur.fetchall()
+    if not rows:
+        body="📋 <b>My Requests</b>\\n\\nअभी आपने कोई Request Submit नहीं की है।"
+    else:
+        body="📋 <b>My Requests</b>\\n\\n"+"\\n\\n".join(f"#{r[0]} | {html.escape(str(r[1] or '—'))} → {html.escape(str(r[2] or '—'))}\\nStatus: <b>{html.escape(str(r[3] or '—'))}</b>" for r in rows)
+    await cb.answer()
+    await cb.message.edit_text(body,parse_mode="HTML",reply_markup=InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="« Back",callback_data="btn_home")]]))
+
+@sim_dp.callback_query(F.data=="btn_my_bill")
+async def sim_my_bill_button(cb:CallbackQuery):
+    uid=cb.from_user.id
+    cur.execute("SELECT id FROM billing_payments WHERE user_id=? AND status='pending' LIMIT 1",(uid,)); pending=cur.fetchone()
+    verified,balance,month=account(uid)
+    if pending:
+        body="🧾 <b>My Bill</b>\\n\\nआपका Payment Verification में है।"
+        buttons=[[InlineKeyboardButton(text="« Back",callback_data="btn_home")]]
+    elif not verified:
+        body="🧾 <b>My Bill</b>\\n\\nपहली बार Personal Details देखने के लिए ₹1 का Payment जरूरी है।"
+        buttons=[[InlineKeyboardButton(text="💳 Pay ₹1",callback_data="pay_bill")],[InlineKeyboardButton(text="« Back",callback_data="btn_home")]]
+    elif balance>0:
+        body=f"🧾 <b>My Bill</b>\\n\\nPending Amount: <b>₹{balance}</b>"
+        buttons=[[InlineKeyboardButton(text=f"💳 Pay ₹{balance}",callback_data="pay_bill")],[InlineKeyboardButton(text="« Back",callback_data="btn_home")]]
+    else:
+        body="🧾 <b>My Bill</b>\\n\\nअभी आपका कोई Pending Bill नहीं है।"
+        buttons=[[InlineKeyboardButton(text="« Back",callback_data="btn_home")]]
+    await cb.answer()
+    await cb.message.edit_text(body,parse_mode="HTML",reply_markup=InlineKeyboardMarkup(inline_keyboard=buttons))
 
 @sim_dp.callback_query(F.data=="btn_apply")
 async def apply_page(cb:CallbackQuery):
