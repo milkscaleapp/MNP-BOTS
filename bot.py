@@ -258,8 +258,8 @@ def req_summary_kb():
 def build_summary(data):
     return (
         "📋 <b>Your Details</b>\n\n"
-        f"1️⃣ कंपनी: <b>{data.get('from_company')}</b> → <b>{data.get('to_company')}</b>\n"
-        f"2️⃣ नंबर: <b>{data.get('phone')}</b> / <b>{data.get('contact_phone')}</b>\n"
+        f"1️⃣ Company: <b>{data.get('from_company')}</b> → <b>{data.get('to_company')}</b>\n"
+        f"2️⃣ Number: <b>{data.get('phone')}</b> / <b>{data.get('contact_phone')}</b>\n"
         f"3️⃣ Name: <b>{data.get('name')}</b> / <b>{data.get('father_name')}</b>\n"
         f"4️⃣ Location: <b>{data.get('state')}</b> / <b>{data.get('district')}</b> / <b>{data.get('village')}</b>\n"
         f"5️⃣ DIGIPIN: <b>{data.get('digipin') or 'N/A'}</b>\n"
@@ -314,8 +314,8 @@ async def sim_myreq_cmd(message: Message):
                 (message.from_user.id,))
     rows = cur.fetchall()
     if not rows:
-        return await message.answer("📭 आपने अभी तक कोई Request नहीं किया।")
-    text = "📋 <b>आपके Request</b>\n\n"
+        return await message.answer("📭 You haven't submitted any requests yet.")
+    text = "📋 <b>Your Requests</b>\n\n"
     for r in rows:
         emoji = "✅" if r[4] == 'accepted' else "❌" if r[4] == 'rejected' else "⏳"
         line = f"{emoji} #{r[0]} | {r[1]}\n{r[2]} → {r[3]}\nStatus: <b>{r[4]}</b>"
@@ -331,7 +331,7 @@ async def sim_help_cmd(message: Message):
         "📱 <b>SIM Port:</b>\n"
         "1. SIM Port पर tap करें\n"
         "2. details fill करें\n"
-        "3. Location शेयर करें\n\n"
+        "3. Location share करें\n\n"
         "🤝 <b>Join Agent:</b>\n"
         "1. Join Agent पर tap करें\n"
         "2. details fill करें\n"
@@ -347,7 +347,7 @@ async def btn_main(cb: CallbackQuery):
     await cb.answer("Home Page")
     await cb.message.edit_text(
         "🏠 <b>Home Page</b>\n\n"
-        "नीचे दिए button से अपना काम select करें:",
+        "नीचे दिए buttons से अपना काम select करें:",
         parse_mode="HTML",
         reply_markup=InlineKeyboardMarkup(inline_keyboard=[
             [InlineKeyboardButton(text="📱 SIM Port", callback_data="btn_port"),
@@ -372,9 +372,9 @@ async def start_port(callback: CallbackQuery, state: FSMContext):
         "2️⃣ <b>Mobile Number / Contact Number</b>\n\n"
         "3️⃣ <b>Name / Father's Name</b>\n\n"
         "4️⃣ <b>State / District / Village</b>\n\n"
-        "5️⃣ <b>📍 अपनी Location भेजें</b>\n\n"
+        "5️⃣ <b>📍 Share Location</b>\n\n"
         "6️⃣ <b>UPC code के first 4 digits</b>\n\n"
-        "Agree हैं तो नीचे <b>Confirm</b> दleft ✅",
+        "अगर आप Agree हैं, तो नीचे <b>Confirm</b> दबाएँ ✅",
         parse_mode="HTML", reply_markup=kb)
 
 @sim_dp.callback_query(F.data == "port_confirm")
@@ -392,7 +392,7 @@ async def port_back(cb: CallbackQuery, state: FSMContext):
     await cb.answer("Back")
     await cb.message.edit_text(
         "🏠 <b>Home Page</b>\n\n"
-        "नीचे दिए button से अपना काम select करें:",
+        "नीचे दिए buttons से अपना काम select करें:",
         parse_mode="HTML",
         reply_markup=InlineKeyboardMarkup(inline_keyboard=[
             [InlineKeyboardButton(text="📱 SIM Port", callback_data="btn_port"),
@@ -403,7 +403,7 @@ async def port_back(cb: CallbackQuery, state: FSMContext):
 @sim_dp.message(MNPForm.from_to)
 async def user_from_to(message: Message, state: FSMContext):
     if "/" not in message.text:
-        return await message.answer("❌ Please <b>कंपनी / कंपनी</b> के format में भेजें।\nExample: <code>Jio / Vi</code>", parse_mode="HTML")
+        return await message.answer("❌ Please <b>Company / Company</b> के format में भेजें।\nExample: <code>Jio / Vi</code>", parse_mode="HTML")
     a, b = message.text.split("/", 1)
     await state.update_data(from_company=a.strip(), to_company=b.strip())
     await message.answer(
@@ -415,7 +415,7 @@ async def user_from_to(message: Message, state: FSMContext):
 @sim_dp.message(MNPForm.phones)
 async def user_phones(message: Message, state: FSMContext):
     if "/" not in message.text:
-        return await message.answer("❌ Please <b>नंबर / नंबर</b> के format में भेजें।\nExample: <code>1234567890 / 0987654321</code>", parse_mode="HTML")
+        return await message.answer("❌ Please <b>Number / Number</b> के format में भेजें।\nExample: <code>1234567890 / 0987654321</code>", parse_mode="HTML")
     a, b = message.text.split("/", 1)
     await state.update_data(phone=a.strip(), contact_phone=b.strip())
     await message.answer(
@@ -443,10 +443,10 @@ async def user_location_parts(message: Message, state: FSMContext):
         return await message.answer("❌ Please <b>State / District / Village</b> के format में भेजें।\nExample: <code>UP / Meerut / Agwanpur</code>", parse_mode="HTML")
     await state.update_data(state=parts[0], district=parts[1], village=parts[2])
     kb = ReplyKeyboardMarkup(keyboard=[
-        [KeyboardButton(text="📍 अपनी Location भेजें", request_location=True)]
+        [KeyboardButton(text="📍 Share Location", request_location=True)]
     ], resize_keyboard=True, one_time_keyboard=True)
     await message.answer(
-        "5️⃣ <b>📍 अपनी Location भेजें</b> (नीचे बटन दleft)",
+        "5️⃣ <b>📍 Share Location</b> (नीचे दिए button को दबाएँ)",
         parse_mode="HTML", reply_markup=kb)
     await state.set_state(MNPForm.location_share)
 
@@ -505,11 +505,11 @@ async def edit_field(cb: CallbackQuery, state: FSMContext):
     field = cb.data.replace("edit_", "")
     await cb.answer()
     prompts = {
-        "1": ("1️⃣ कंपनी / कंपनी भेजें (उदा. <code>Jio / Vi</code>)", MNPForm.from_to),
+        "1": ("1️⃣ Company / Company भेजें (उदा. <code>Jio / Vi</code>)", MNPForm.from_to),
         "2": ("2️⃣ नंबर / Contact Number भेजें (उदा. <code>1234567890 / 0987654321</code>)", MNPForm.phones),
         "3": ("3️⃣ Name / Father's Name भेजें (उदा. <code>monu / mohanpal</code>)", MNPForm.names),
         "4": ("4️⃣ State / District / Village भेजें (उदा. <code>UP / Meerut / Agwanpur</code>)", MNPForm.location_parts),
-        "5": ("5️⃣ 📍 अपनी Location भेजें", MNPForm.location_share),
+        "5": ("5️⃣ 📍 Share Location", MNPForm.location_share),
         "6": ("6️⃣ UPC code के first 4 digits भेजें", MNPForm.upc_first4),
     }
     if field in prompts:
@@ -550,14 +550,14 @@ async def req_send(cb: CallbackQuery, state: FSMContext):
             InlineKeyboardButton(text="✅ Accept", callback_data=f"accept_{req_id}"),
             InlineKeyboardButton(text="📢 Agent", callback_data=f"public_{req_id}"),
         ],
-        [InlineKeyboardButton(text="❌ अAccept", callback_data=f"reject_{req_id}")],
+        [InlineKeyboardButton(text="❌ Reject", callback_data=f"reject_{req_id}")],
     ])
     maps_link = f"https://maps.google.com/?q={data.get('latitude')},{data.get('longitude')}"
     text = (
-        f"📥 <b>नया Request #{req_id}</b>\n\n"
+        f"📥 <b>New Request #{req_id}</b>\n\n"
         f"👤 {data.get('name')} / {data.get('father_name')}\n"
         f"📍 DIGIPIN: <code>{data.get('digipin') or 'N/A'}</code>\n"
-        f"🗺️ <a href='{maps_link}'>Google Maps पर देखें</a>\n"
+        f"🗺️ <a href='{maps_link}'>View on Google Maps</a>\n"
         f"🔢 UPC: {data.get('upc_first4')}\n"
         f"📱 {data.get('from_company')} → {data.get('to_company')}\n"
         f"🏙️ {data.get('state')} / {data.get('district')} / {data.get('village')}\n"
@@ -592,7 +592,7 @@ async def start_join(callback: CallbackQuery, state: FSMContext):
         "4️⃣ <b>District</b>\n\n"
         "5️⃣ <b>Village</b>\n\n"
         "6️⃣ <b>Skills (Companies)</b>\n\n"
-        "अगर आप सहमत हैं तो <b>Confirm</b> दleft ✅",
+        "अगर आप Agree हैं, तो <b>Confirm</b> दबाएँ ✅",
         parse_mode="HTML", reply_markup=kb)
 
 @sim_dp.callback_query(F.data == "join_confirm")
@@ -607,7 +607,7 @@ async def join_back(cb: CallbackQuery, state: FSMContext):
     await cb.answer("Back")
     await cb.message.edit_text(
         "🏠 <b>Home Page</b>\n\n"
-        "नीचे दिए button से अपना काम select करें:",
+        "नीचे दिए buttons से अपना काम select करें:",
         parse_mode="HTML",
         reply_markup=InlineKeyboardMarkup(inline_keyboard=[
             [InlineKeyboardButton(text="📱 SIM Port", callback_data="btn_port"),
@@ -635,19 +635,19 @@ async def agent_name(message: Message, state: FSMContext):
 @sim_dp.message(AgentForm.phone)
 async def agent_phone(message: Message, state: FSMContext):
     await state.update_data(phone=message.text)
-    await message.answer("आप किस State में काम करते हैं?")
+    await message.answer("आप किस State में service देते हैं?")
     await state.set_state(AgentForm.state)
 
 @sim_dp.message(AgentForm.state)
 async def agent_state(message: Message, state: FSMContext):
     await state.update_data(state=message.text)
-    await message.answer("आप किन Districts में काम करते हैं?")
+    await message.answer("आप किन Districts में service देते हैं?")
     await state.set_state(AgentForm.district)
 
 @sim_dp.message(AgentForm.district)
 async def agent_district(message: Message, state: FSMContext):
     await state.update_data(district=message.text)
-    await message.answer("आप किन Villageों में काम करते हैं?")
+    await message.answer("आप किन Villages में काम करते हैं?")
     await state.set_state(AgentForm.village)
 
 @sim_dp.message(AgentForm.village)
@@ -692,7 +692,7 @@ async def agent_skill(callback: CallbackQuery, state: FSMContext):
 # ---------- Agent डैशबोर्ड ----------
 @sim_dp.message(F.text == "📱 New Request")
 async def agent_new_request(message: Message, state: FSMContext):
-    await message.answer("Please बताएं कि वर्तमान में किस कंपनी का SIM उपयोग कर रहे हैं?")
+    await message.answer("Please बताएं कि currently किस company का SIM use कर रहे हैं?")
     await state.set_state(MNPForm.from_to)
 
 @sim_dp.message(F.text == "📋 My Jobs")
@@ -705,7 +705,7 @@ async def view_jobs(message: Message):
     for job_id, u_name, u_phone, u_loc, status in jobs:
         emoji = "✅" if status == 'accepted' else "⏳"
         kb = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="🗺️ यूज़र की Location देखें", url=u_loc)]])
-        await message.answer(f"{emoji} <b>काम #{job_id}</b>\n👤 यूज़र: {u_name}\n📱 Phone: {u_phone}\nStatus: {status}",
+        await message.answer(f"{emoji} <b>Job #{job_id}</b>\n👤 User: {u_name}\n📱 Phone: {u_phone}\nStatus: {status}",
                              reply_markup=kb, parse_mode="HTML")
 
 @sim_dp.message(F.text == "📊 My Earnings")
@@ -743,7 +743,7 @@ async def top_agents_agent_view(message: Message):
     top = cur.fetchall()
     if not top:
         return await message.answer("कोई Agent नहीं है।")
-    msg = "🏆 <b>टॉप 5 Agent्स</b>\n\n"
+    msg = "🏆 <b>Top 5 Agents</b>\n\n"
     for i, a in enumerate(top, 1):
         msg += f"{i}. {a[0]} ({a[1]}) - {a[2]} काम\n"
     await message.answer(msg, parse_mode="HTML")
@@ -757,7 +757,7 @@ async def payment_qr(message: Message, state: FSMContext):
     await message.answer(
         "💳 <b>Payment</b>\n\n"
         "नीचे 'Pay Full Due' दबाकर Make Payment। UPI ID: " + UPI_ID + "\n\n"
-        "Payment के बाद ट्रांज़ैक्शन ID भेजें, एडमिन उसे सत्यापित करेगा।",
+        "Payment के बाद Transaction ID भेजें। Admin उसे verify करेगा।",
         parse_mode="HTML", reply_markup=kb)
 
 @sim_dp.callback_query(F.data == "pay_full")
@@ -826,13 +826,13 @@ async def payment_txn(message: Message, state: FSMContext):
 def ctrl_main_kb(uid: int) -> InlineKeyboardMarkup:
     buttons = []
     if is_admin_staff(uid):
-        buttons.append([InlineKeyboardButton(text="📊 Request सूची", callback_data="ctrl_list"),
+        buttons.append([InlineKeyboardButton(text="📊 Request List", callback_data="ctrl_list"),
                         InlineKeyboardButton(text="📈 Analytics", callback_data="ctrl_analytics")])
     if is_owner(uid):
         buttons.append([InlineKeyboardButton(text="👔 Boss", callback_data="ctrl_bossmenu"),
                         InlineKeyboardButton(text="🤝 Helper", callback_data="ctrl_helmenu")])
         buttons.append([InlineKeyboardButton(text="💳 Payment", callback_data="ctrl_payments"),
-                        InlineKeyboardButton(text="👥 Agent्स", callback_data="ctrl_agents")])
+                        InlineKeyboardButton(text="👥 Agents", callback_data="ctrl_agents")])
         buttons.append([InlineKeyboardButton(text="⚙️ Settings", callback_data="ctrl_settings"),
                         InlineKeyboardButton(text="📢 Broadcast", callback_data="ctrl_broadcast")])
         buttons.append([InlineKeyboardButton(text="✉️ Message a Telegram ID", callback_data="ctrl_sendid")])
@@ -845,14 +845,14 @@ async def ctrl_start(message: Message, state: FSMContext):
     if uid != ADMIN_ID:
         return await message.answer("⛔ This bot is only for the Owner.")
     await message.answer(
-        "🔐 <b>MNP कंट्रोलर</b>\n\nPlease Login password भेजें:",
+        "🔐 <b>MNP Controller</b>\n\nPlease Login password enter करें:",
         parse_mode="HTML")
     await state.set_state(LoginForm.waiting)
 
 @ctrl_dp.message(LoginForm.waiting)
 async def ctrl_login(message: Message, state: FSMContext):
     if message.text.strip() != CTRL_PASSWORD:
-        return await message.answer("❌ गलत पासवर्ड। फिर से कोशिश करें या /start दleft।")
+        return await message.answer("❌ Incorrect password. Please try again or send /start.")
     await state.clear()
     uid = message.from_user.id
     LOGGED_IN[uid] = time.time()
@@ -881,7 +881,7 @@ async def ctrl_list(cb: CallbackQuery):
     cur.execute("SELECT id, name, from_company, to_company, status FROM requests ORDER BY id DESC LIMIT 10")
     rows = cur.fetchall()
     if not rows:
-        return await cb.message.answer("कोई Request नहीं।")
+        return await cb.message.answer("No requests found.")
     text = "📊 <b>Latest 10:</b>\n\n" + "\n\n".join(f"#{r[0]} | {r[1]}\n{r[2]} → {r[3]} | <b>{r[4]}</b>" for r in rows)
     await cb.message.answer(text, parse_mode="HTML")
     await cb.answer()
@@ -906,8 +906,8 @@ async def ctrl_analytics(cb: CallbackQuery):
         f"📈 <b>Analytics</b>\n\n"
         f"📥 Total Request: {total_req}\n"
         f"✅ Accept: {total_acc}\n"
-        f"❌ अAccept: {total_rej}\n"
-        f"👥 सक्रिय Agent: {total_agents}\n"
+        f"❌ Reject: {total_rej}\n"
+        f"👥 Active Agents: {total_agents}\n"
         f"💰 Total Due: ₹{total_bal}\n"
         f"💳 Total Payments: ₹{total_paid}",
         parse_mode="HTML")
@@ -942,8 +942,8 @@ async def ctrl_payments(cb: CallbackQuery):
                    ORDER BY p.id DESC LIMIT 20""")
     rows = cur.fetchall()
     if not rows:
-        return await cb.message.answer("कोई Payment नहीं।")
-    text = "💳 <b>अंतिम 20 Payment</b>\n\n"
+        return await cb.message.answer("No payments found.")
+    text = "💳 <b>Latest 20 Payments</b>\n\n"
     for r in rows:
         mark = "✅" if r[5] == 'confirmed' else "⏳"
         text += f"{mark} #{r[0]} | {r[2] or r[1]}\n₹{r[3]} | <code>{r[4]}</code>\n\n"
@@ -957,11 +957,11 @@ async def ctrl_agents(cb: CallbackQuery):
     cur.execute("SELECT agent_id, name, phone, status, total_jobs, balance FROM agents ORDER BY total_jobs DESC LIMIT 20")
     rows = cur.fetchall()
     if not rows:
-        return await cb.message.answer("कोई Agent नहीं।")
-    text = "👥 <b>Agent्स लिस्ट</b>\n\n"
+        return await cb.message.answer("No agents found.")
+    text = "👥 <b>Agents List</b>\n\n"
     for r in rows:
         mark = "🟢" if r[3] == 'active' else "⏳"
-        text += f"{mark} {r[1]} | 📞 {r[2]}\n✅ {r[4]} काम | 💰 ₹{r[5]}\n🆔 <code>{r[0]}</code>\n\n"
+        text += f"{mark} {r[1]} | 📞 {r[2]}\n✅ {r[4]} Jobs | 💰 ₹{r[5]}\n🆔 <code>{r[0]}</code>\n\n"
     await cb.message.answer(text, parse_mode="HTML")
     await cb.answer()
 
@@ -1017,7 +1017,7 @@ async def broadcast_msg(message: Message, state: FSMContext):
         [InlineKeyboardButton(text=f"✅ Yes, send to {len(users)} को भेजें", callback_data="bc_confirm"),
          InlineKeyboardButton(text="❌ Cancel", callback_data="bc_cancel")],
     ])
-    await message.answer(f"Confirm?\n\nTotal Users: <b>{len(users)}</b>\nमैसेज:\n<code>{message.text}</code>",
+    await message.answer(f"Confirm?\n\nTotal Users: <b>{len(users)}</b>\nMessage:\n<code>{message.text}</code>",
                          parse_mode="HTML", reply_markup=kb)
 
 @ctrl_dp.callback_query(F.data == "bc_confirm")
@@ -1051,7 +1051,7 @@ async def ctrl_sendid(cb: CallbackQuery, state: FSMContext):
     if not is_owner(cb.from_user.id):
         return await cb.answer("⛔ Owner only", show_alert=True)
     await cb.answer()
-    await cb.message.answer("✉️ Message a Telegram ID\n\nउसकी Telegram ID भेजें (digits):")
+    await cb.message.answer("✉️ Message a Telegram ID\n\nउसकी Telegram ID भेजें (numbers):")
     await state.set_state(SendIdForm.waiting_id)
 
 @ctrl_dp.message(SendIdForm.waiting_id, OwnerOnly())
@@ -1063,7 +1063,7 @@ async def sendid_get(message: Message, state: FSMContext):
     if not txt.isdigit():
         return await message.answer("❌ Please send only the numeric ID.")
     await state.update_data(target_id=int(txt))
-    await message.answer("अब message भेजें:")
+    await message.answer("अब अपना message भेजें:")
     await state.set_state(SendIdForm.waiting_msg)
 
 @ctrl_dp.message(SendIdForm.waiting_msg, OwnerOnly())
@@ -1089,7 +1089,7 @@ async def addboss(message: Message):
     if uid == ADMIN_ID: return await message.answer("This user is the Owner.")
     if uid in data["bosses"]: return await message.answer("Already a Boss.")
     data["bosses"].append(uid); save_roles(data)
-    await message.answer(f"✅ Boss जोड़ा: <code>{uid}</code>", parse_mode="HTML")
+    await message.answer(f"✅ Boss added: <code>{uid}</code>", parse_mode="HTML")
 
 @ctrl_dp.message(F.text.startswith("/del_boss"), OwnerOnly())
 async def delboss(message: Message):
@@ -1115,7 +1115,7 @@ async def addhelper(message: Message):
     uid = int(parts[1]); data = load_roles()
     if uid in data["helpers"]: return await message.answer("Already a Helper.")
     data["helpers"].append(uid); save_roles(data)
-    await message.answer(f"✅ Helper जोड़ा: <code>{uid}</code>", parse_mode="HTML")
+    await message.answer(f"✅ Helper added: <code>{uid}</code>", parse_mode="HTML")
 
 @ctrl_dp.message(F.text.startswith("/del_helper"), OwnerOnly())
 async def delhelper(message: Message):
@@ -1141,14 +1141,14 @@ async def admin_accept(cb: CallbackQuery):
     cur.execute("UPDATE requests SET status='accepted', accepted_by=? WHERE id=?", (cb.from_user.id, req_id)); conn.commit()
     cur.execute("SELECT user_id FROM requests WHERE id=?", (req_id,)); row = cur.fetchone()
     if row:
-        try: await sim_bot.send_message(row[0], "✅ आपका Request Accept हुआ। Agent जल्द संपर्क करेगा।")
+        try: await sim_bot.send_message(row[0], "✅ Your request has been accepted. An Agent will contact you soon.")
         except: pass
-    await cb.answer("Accept हुआ")
+    await cb.answer("Accepted")
     try:
         if cb.message.caption is not None:
-            await cb.message.edit_caption(caption=cb.message.caption + f"\n\n✅ {cb.from_user.full_name} ने Accept किया")
+            await cb.message.edit_caption(caption=cb.message.caption + f"\n\n✅ {cb.from_user.full_name} accepted this request")
         elif cb.message.text:
-            await cb.message.edit_text(cb.message.text + f"\n\n✅ {cb.from_user.full_name} ने Accept किया")
+            await cb.message.edit_text(cb.message.text + f"\n\n✅ {cb.from_user.full_name} accepted this request")
     except Exception:
         pass
 
@@ -1158,20 +1158,20 @@ async def admin_public(cb: CallbackQuery):
         return await cb.answer("⛔", show_alert=True)
     req_id = int(cb.data.split("_")[1])
     cur.execute("UPDATE requests SET status='public' WHERE id=?", (req_id,)); conn.commit()
-    await cb.answer("Agent को भेजा गया")
+    await cb.answer("Shared with Agents")
     cur.execute("SELECT agent_id FROM agents WHERE status='active'")
     agents = cur.fetchall()
     for (aid,) in agents:
         cur.execute("UPDATE agents SET balance = balance + 10, total_jobs = total_jobs + 1 WHERE agent_id=?", (aid,))
         conn.commit()
         try:
-            await sim_bot.send_message(aid, f"📥 New Request #{req_id}\nPlease इसे Accept करें।")
+            await sim_bot.send_message(aid, f"📥 New Request #{req_id}\nPlease accept this request.")
         except: pass
     try:
         if cb.message.caption is not None:
-            await cb.message.edit_caption(caption=cb.message.caption + "\n\n📢 Agent को भेजा गया")
+            await cb.message.edit_caption(caption=cb.message.caption + "\n\n📢 Shared with Agents")
         elif cb.message.text:
-            await cb.message.edit_text(cb.message.text + "\n\n📢 Agent को भेजा गया")
+            await cb.message.edit_text(cb.message.text + "\n\n📢 Shared with Agents")
     except Exception:
         pass
 
@@ -1183,14 +1183,14 @@ async def admin_reject(cb: CallbackQuery):
     cur.execute("UPDATE requests SET status='rejected' WHERE id=?", (req_id,)); conn.commit()
     cur.execute("SELECT user_id FROM requests WHERE id=?", (req_id,)); row = cur.fetchone()
     if row:
-        try: await sim_bot.send_message(row[0], "❌ Request अAccept हुआ।")
+        try: await sim_bot.send_message(row[0], "❌ Request Rejected।")
         except: pass
-    await cb.answer("अAccept हुआ")
+    await cb.answer("Rejected")
     try:
         if cb.message.caption is not None:
-            await cb.message.edit_caption(caption=cb.message.caption + f"\n\n❌ {cb.from_user.full_name} ने अAccept किया")
+            await cb.message.edit_caption(caption=cb.message.caption + f"\n\n❌ {cb.from_user.full_name} rejected this request")
         elif cb.message.text:
-            await cb.message.edit_text(cb.message.text + f"\n\n❌ {cb.from_user.full_name} ने अAccept किया")
+            await cb.message.edit_text(cb.message.text + f"\n\n❌ {cb.from_user.full_name} rejected this request")
     except Exception:
         pass
 
@@ -1229,8 +1229,8 @@ async def admin_payok(cb: CallbackQuery):
     cur.execute("UPDATE payments SET status='confirmed' WHERE id=?", (pay_id,))
     cur.execute("UPDATE agents SET balance = MAX(0, balance - ?) WHERE agent_id=?", (amount, agent_id))
     conn.commit()
-    await cb.message.edit_text(cb.message.text + "\n\n✅ Payment Accept (बिल घटाया)")
-    try: await sim_bot.send_message(agent_id, f"✅ आपका Payment ₹{amount} Accept हुआ। बिल अपडेट हो गया।")
+    await cb.message.edit_text(cb.message.text + "\n\n✅ Payment Approved (balance updated)")
+    try: await sim_bot.send_message(agent_id, f"✅ Your payment of ₹{amount} Accepted। Your balance is updated.")
     except: pass
     await cb.answer()
 
@@ -1243,9 +1243,9 @@ async def admin_payno(cb: CallbackQuery):
     row = cur.fetchone()
     cur.execute("UPDATE payments SET status='rejected' WHERE id=?", (pay_id,))
     conn.commit()
-    await cb.message.edit_text(cb.message.text + "\n\n❌ Payment अAccept")
+    await cb.message.edit_text(cb.message.text + "\n\n❌ Payment Rejected")
     if row:
-        try: await sim_bot.send_message(row[0], f"❌ आपका Payment ₹{row[1]} अAccept हुआ।")
+        try: await sim_bot.send_message(row[0], f"❌ Your payment of ₹{row[1]} Rejected।")
         except: pass
     await cb.answer()
 
