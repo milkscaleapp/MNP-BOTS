@@ -288,9 +288,9 @@ async def go_home(cb: CallbackQuery,state:FSMContext):
 async def sim_myreq_button(cb:CallbackQuery):
     cur.execute("SELECT id,from_company,to_company,status FROM requests WHERE user_id=? ORDER BY id DESC LIMIT 10",(cb.from_user.id,)); rows=cur.fetchall()
     if not rows:
-        body="📋 <b>My Requests</b>\\n\\nअभी आपने कोई Request Submit नहीं की है।"
+        body="📋 <b>My Requests</b>\n\nअभी आपने कोई Request Submit नहीं की है।"
     else:
-        body="📋 <b>My Requests</b>\\n\\n"+"\\n\\n".join(f"#{r[0]} | {html.escape(str(r[1] or '—'))} → {html.escape(str(r[2] or '—'))}\\nStatus: <b>{html.escape(str(r[3] or '—'))}</b>" for r in rows)
+        body="📋 <b>My Requests</b>\n\n"+"\n\n".join(f"#{r[0]} | {html.escape(str(r[1] or '—'))} → {html.escape(str(r[2] or '—'))}\nStatus: <b>{html.escape(str(r[3] or '—'))}</b>" for r in rows)
     await cb.answer()
     await cb.message.edit_text(body,parse_mode="HTML",reply_markup=InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="« Back",callback_data="btn_home")]]))
 
@@ -300,16 +300,16 @@ async def sim_my_bill_button(cb:CallbackQuery):
     cur.execute("SELECT id FROM billing_payments WHERE user_id=? AND status='pending' LIMIT 1",(uid,)); pending=cur.fetchone()
     verified,balance,month=account(uid)
     if pending:
-        body="🧾 <b>My Bill</b>\\n\\nआपका Payment Verification में है।"
+        body="🧾 <b>My Bill</b>\n\nआपका Payment Verification में है।"
         buttons=[[InlineKeyboardButton(text="« Back",callback_data="btn_home")]]
     elif not verified:
-        body="🧾 <b>My Bill</b>\\n\\nपहली बार Personal Details देखने के लिए ₹1 का Payment जरूरी है।"
+        body="🧾 <b>My Bill</b>\n\nपहली बार Personal Details देखने के लिए ₹1 का Payment जरूरी है।"
         buttons=[[InlineKeyboardButton(text="💳 Pay ₹1",callback_data="pay_bill")],[InlineKeyboardButton(text="« Back",callback_data="btn_home")]]
     elif balance>0:
-        body=f"🧾 <b>My Bill</b>\\n\\nPending Amount: <b>₹{balance}</b>"
+        body=f"🧾 <b>My Bill</b>\n\nPending Amount: <b>₹{balance}</b>"
         buttons=[[InlineKeyboardButton(text=f"💳 Pay ₹{balance}",callback_data="pay_bill")],[InlineKeyboardButton(text="« Back",callback_data="btn_home")]]
     else:
-        body="🧾 <b>My Bill</b>\\n\\nअभी आपका कोई Pending Bill नहीं है।"
+        body="🧾 <b>My Bill</b>\n\nअभी आपका कोई Pending Bill नहीं है।"
         buttons=[[InlineKeyboardButton(text="« Back",callback_data="btn_home")]]
     await cb.answer()
     await cb.message.edit_text(body,parse_mode="HTML",reply_markup=InlineKeyboardMarkup(inline_keyboard=buttons))
