@@ -267,7 +267,7 @@ def build_summary(data):
     )
 
 def home_kb():
-    return InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="📝 Apply",callback_data="btn_apply"),InlineKeyboardButton(text="📥 Inbox",callback_data="btn_inbox")]])
+    return InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="📥 Inbox",callback_data="btn_inbox"),InlineKeyboardButton(text="📝 Apply",callback_data="btn_apply")]])
 
 @sim_dp.message(CommandStart())
 async def sim_start(message: Message, state: FSMContext):
