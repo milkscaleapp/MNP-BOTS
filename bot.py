@@ -268,10 +268,8 @@ def build_summary(data):
 
 def home_kb():
     return InlineKeyboardMarkup(inline_keyboard=[
-        [InlineKeyboardButton(text="📥 Inbox",callback_data="btn_inbox")],
-        [InlineKeyboardButton(text="📝 Apply",callback_data="btn_apply")],
-        [InlineKeyboardButton(text="🧾 My Bill",callback_data="btn_my_bill")],
-        [InlineKeyboardButton(text="📋 My Requests",callback_data="btn_my_requests")]
+        [InlineKeyboardButton(text="📥 Inbox",callback_data="btn_inbox"),InlineKeyboardButton(text="📝 Apply",callback_data="btn_apply")],
+        [InlineKeyboardButton(text="🧾 My Bill",callback_data="btn_my_bill"),InlineKeyboardButton(text="📋 My Requests",callback_data="btn_my_requests")]
     ])
 
 @sim_dp.message(CommandStart())
