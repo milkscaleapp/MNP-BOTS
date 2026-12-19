@@ -315,9 +315,19 @@ async def inbox(cb:CallbackQuery):
 
 @sim_dp.callback_query(F.data.startswith("view_req_"))
 async def view_req(cb:CallbackQuery):
-    rid=int(cb.data.rsplit("_",1)[1]); cur.execute("SELECT id,from_company,to_company,state,district,created_at,status FROM requests WHERE id=?",(rid,)); r=cur.fetchone()
+    try:
+        rid=int(cb.data.rsplit("_",1)[1])
+    except (ValueError, IndexError):
+        return await cb.answer("Invalid Request.", show_alert=True)
+    cur.execute("SELECT id,from_company,to_company,state,district,created_at,status FROM requests WHERE id=?",(rid,))
+    r=cur.fetchone()
     if not r:return await cb.answer("Request उपलब्ध नहीं है।",show_alert=True)
-    await cb.answer(); await cb.message.edit_text(public_row(r),parse_mode="HTML",reply_markup=InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="✅ Accept Request",callback_data=f"claim_{rid}")],[InlineKeyboardButton(text="« Back to Inbox",callback_data="btn_inbox")]]))
+    buttons=[]
+    if r[6] == "pending":
+        buttons.append([InlineKeyboardButton(text="✅ Accept Request",callback_data=f"claim_{rid}")])
+    buttons.append([InlineKeyboardButton(text="« Back to Inbox",callback_data="btn_inbox")])
+    await cb.answer()
+    await cb.message.edit_text(public_row(r),parse_mode="HTML",reply_markup=InlineKeyboardMarkup(inline_keyboard=buttons))
 
 async def payment_prompt(uid,amount,kind):
     if not UPI_ID:
@@ -337,6 +347,10 @@ async def claim(cb:CallbackQuery):
     except (ValueError, IndexError):
         return await cb.answer("Invalid Request.", show_alert=True)
     uid=cb.from_user.id
+    cur.execute("SELECT status FROM requests WHERE id=?", (rid,))
+    request_status=cur.fetchone()
+    if not request_status or request_status[0] != "pending":
+        return await cb.answer("यह Request अब उपलब्ध नहीं है।", show_alert=True)
     cur.execute("SELECT id FROM billing_payments WHERE user_id=? AND status='pending' LIMIT 1", (uid,))
     if cur.fetchone():
         return await cb.answer("आपका Payment Verification में है। कृपया परिणाम का इंतज़ार करें।", show_alert=True)
