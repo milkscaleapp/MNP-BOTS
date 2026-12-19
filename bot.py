@@ -5,6 +5,9 @@ import logging
 import sqlite3
 import os
 import time
+import io
+from urllib.parse import urlencode
+import qrcode
 from os import getenv
 from datetime import datetime
 from zoneinfo import ZoneInfo
@@ -17,7 +20,7 @@ from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
 from aiogram.types import (Message, InlineKeyboardMarkup, InlineKeyboardButton,
                            CallbackQuery, ReplyKeyboardMarkup, KeyboardButton,
-                           ReplyKeyboardRemove, BotCommand)
+                           ReplyKeyboardRemove, BotCommand, BufferedInputFile)
 
 # ========== DIGIPIN एन्कोडिंग ==========
 try:
@@ -222,6 +225,8 @@ cur.execute("""CREATE TABLE IF NOT EXISTS user_accounts (user_id INTEGER PRIMARY
 cur.execute("""CREATE TABLE IF NOT EXISTS billing_payments (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER, amount INTEGER, payment_type TEXT, screenshot_file_id TEXT, status TEXT DEFAULT 'pending', created_at TEXT, verified_at TEXT)""")
 cur.execute("""CREATE TABLE IF NOT EXISTS request_claims (request_id INTEGER PRIMARY KEY, user_id INTEGER, amount INTEGER DEFAULT 10, created_at TEXT)""")
 cur.execute("""CREATE TABLE IF NOT EXISTS payment_intents (user_id INTEGER PRIMARY KEY, amount INTEGER NOT NULL, payment_type TEXT NOT NULL, created_at TEXT NOT NULL)""")
+cur.execute("CREATE TABLE IF NOT EXISTS app_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)")
+conn.commit()
 cur.execute("UPDATE requests SET status='pending' WHERE status IS NULL OR status=''")
 conn.commit()
 
@@ -243,6 +248,9 @@ class BroadcastForm(StatesGroup):
 class SendIdForm(StatesGroup):
     waiting_id = State()
     waiting_msg = State()
+
+class UPISettingsForm(StatesGroup):
+    waiting_upi_id = State()
 
 # ============================================================
 # ============ भाग 1: @sim_porting_bot =====================
@@ -363,13 +371,38 @@ async def view_req(cb:CallbackQuery):
     await cb.answer()
     await cb.message.edit_text(public_row(r),parse_mode="HTML",reply_markup=InlineKeyboardMarkup(inline_keyboard=buttons))
 
+def get_upi_id():
+    cur.execute("SELECT value FROM app_settings WHERE key='upi_id'")
+    row = cur.fetchone()
+    return row[0].strip() if row and row[0] else UPI_ID
+
+def make_upi_qr(upi_id, amount, kind):
+    note = "SIM Porting Initial Fee" if kind == "initial" else "SIM Porting Monthly Bill"
+    params = {"pa": upi_id, "pn": "MNP Service", "am": f"{amount:.2f}", "cu": "INR", "tn": note}
+    uri = "upi://pay?" + urlencode(params)
+    image = qrcode.make(uri)
+    buffer = io.BytesIO()
+    image.save(buffer, format="PNG")
+    return uri, BufferedInputFile(buffer.getvalue(), filename="payment-qr.png")
+
 async def payment_prompt(uid,amount,kind):
-    if not UPI_ID:
-        await sim_bot.send_message(uid, "⚠️ अभी Payment UPI ID configure नहीं है। कृपया बाद में कोशिश करें।")
-        try: await ctrl_bot.send_message(ADMIN_ID, "⚠️ UPI_ID environment variable missing. Payment collection is paused.")
+    upi_id = get_upi_id()
+    if not upi_id:
+        await sim_bot.send_message(uid, "⚠️ अभी Payment UPI ID set नहीं है। कृपया बाद में कोशिश करें।")
+        try: await ctrl_bot.send_message(ADMIN_ID, "⚠️ Payment paused: Controller Bot में UPI ID set करें।")
         except Exception: pass
         return False
-    await sim_bot.send_message(uid, f"💳 <b>Payment: ₹{amount}</b>\n\nUPI ID: <code>{html.escape(UPI_ID)}</code>\n\nPayment करने के बाद Screenshot इसी Private Chat में Photo के रूप में भेजें।", parse_mode="HTML")
+    uri, qr_file = make_upi_qr(upi_id, amount, kind)
+    keyboard = InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text=f"💳 Pay ₹{amount} Now", url=uri)]
+    ])
+    caption = (
+        f"💳 <b>Payment: ₹{amount}</b>\n\n"
+        f"UPI ID: <code>{html.escape(upi_id)}</code>\n"
+        "QR scan करें या Pay Now दबाएँ।\n\n"
+        "Payment करने के बाद Screenshot इसी Private Chat में Photo के रूप में भेजें।"
+    )
+    await sim_bot.send_photo(uid, qr_file, caption=caption, parse_mode="HTML", reply_markup=keyboard)
     return True
 
 @sim_dp.callback_query(F.data.startswith("claim_"))
@@ -672,6 +705,7 @@ def ctrl_main_kb(uid: int) -> InlineKeyboardMarkup:
                         InlineKeyboardButton(text="🧾 User Bills", callback_data="ctrl_user_bills")])
         buttons.append([InlineKeyboardButton(text="⚙️ Settings", callback_data="ctrl_settings"),
                         InlineKeyboardButton(text="📢 Broadcast", callback_data="ctrl_broadcast")])
+        buttons.append([InlineKeyboardButton(text="💳 UPI Settings", callback_data="ctrl_upi_settings")])
         buttons.append([InlineKeyboardButton(text="✉️ Message a Telegram ID", callback_data="ctrl_sendid")])
     buttons.append([InlineKeyboardButton(text="ℹ️ My Role", callback_data="ctrl_myrole")])
     return InlineKeyboardMarkup(inline_keyboard=buttons)
@@ -704,6 +738,35 @@ async def ctrl_login(message: Message, state: FSMContext):
         "<b>/add_helper</b> : Add Helper\n"
         "<b>/del_helper</b> : Remove Helper",
         parse_mode="HTML", reply_markup=ctrl_main_kb(uid))
+
+@ctrl_dp.callback_query(F.data == "ctrl_upi_settings")
+async def ctrl_upi_settings(cb: CallbackQuery, state: FSMContext):
+    if not is_owner(cb.from_user.id):
+        return await cb.answer("⛔ Owner only", show_alert=True)
+    current = get_upi_id()
+    await cb.answer()
+    await cb.message.answer(
+        "💳 <b>UPI Settings</b>\n\n"
+        f"Current UPI ID: <code>{html.escape(current) if current else 'Not set'}</code>\n\n"
+        "अपनी UPI ID भेजें। उदाहरण: <code>name@okaxis</code>\n"
+        "Cancel करने के लिए /cancel भेजें।",
+        parse_mode="HTML")
+    await state.set_state(UPISettingsForm.waiting_upi_id)
+
+@ctrl_dp.message(UPISettingsForm.waiting_upi_id, OwnerOnly())
+async def save_upi_settings(message: Message, state: FSMContext):
+    value = (message.text or "").strip()
+    if value == "/cancel":
+        await state.clear()
+        return await message.answer("❌ UPI ID update cancelled.")
+    if len(value) > 100 or "@" not in value or any(ch.isspace() for ch in value) or value.startswith("@") or value.endswith("@"):
+        return await message.answer("❌ UPI ID सही नहीं लग रही। कृपया सही UPI ID भेजें, जैसे <code>name@okaxis</code>।", parse_mode="HTML")
+    cur.execute("INSERT INTO app_settings(key,value) VALUES('upi_id',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", (value,))
+    conn.commit()
+    await state.clear()
+    await message.answer(
+        f"✅ UPI ID सेव हो गई।\n\nCurrent UPI ID: <code>{html.escape(value)}</code>\n\nअब सभी नए Payment QR इसी UPI ID से बनेंगे।",
+        parse_mode="HTML", reply_markup=ctrl_main_kb(message.from_user.id))
 
 @ctrl_dp.callback_query(F.data == "ctrl_myrole")
 async def ctrl_myrole(cb: CallbackQuery):
