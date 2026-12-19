@@ -158,6 +158,12 @@ ctrl_dp.callback_query.middleware(LoginCheckMiddleware())
 conn = sqlite3.connect("mnp.db")
 cur = conn.cursor()
 
+cur.execute("""CREATE TABLE IF NOT EXISTS bot_users (
+    user_id INTEGER PRIMARY KEY,
+    first_seen TEXT NOT NULL
+)""")
+conn.commit()
+
 cur.execute("""CREATE TABLE IF NOT EXISTS requests (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     user_id INTEGER, user_name TEXT,
@@ -263,8 +269,17 @@ def build_summary(data):
 
 @sim_dp.message(CommandStart())
 async def sim_start(message: Message, state: FSMContext):
+    # पहली विज़िट केवल एक बार सेव होगी; आगे /start पर सिर्फ़ मेन्यू दिखेगा।
+    cur.execute(
+        "INSERT OR IGNORE INTO bot_users (user_id, first_seen) VALUES (?, ?)",
+        (message.from_user.id, datetime.now().isoformat())
+    )
+    first_visit = cur.rowcount == 1
+    conn.commit()
+
     cur.execute("SELECT * FROM agents WHERE agent_id=?", (message.from_user.id,))
     is_agent = cur.fetchone()
+    display_name = (message.from_user.first_name or "दोस्त").replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
 
     if is_agent:
         kb = ReplyKeyboardMarkup(keyboard=[
@@ -272,9 +287,15 @@ async def sim_start(message: Message, state: FSMContext):
             [KeyboardButton(text="📊 मेरा हिसाब"), KeyboardButton(text="🏆 टॉप एजेंट्स")],
             [KeyboardButton(text="💳 पेमेंट करें")]
         ], resize_keyboard=True)
+        if first_visit:
+            heading = (
+                "🎉🎉 <b>Welcome to SIM PORTING BOT</b>\n\n"
+                f"🌸✨ नमस्ते एजेंट <b>{display_name}</b>! आपका स्वागत है। ✨🌸\n\n"
+            )
+        else:
+            heading = "🏠 <b>मुख्य पेज</b>\n\n"
         await message.answer(
-            "🎉🎉 <b>Wellcome to SIM PORTING BOT</b>\n\n"
-            f"🌸✨ नमस्ते एजेंट <b>{message.from_user.first_name}</b>! ✨🌸\n\n"
+            heading +
             "📋 <b>कमांड्स:</b>\n\n"
             "<b>/start</b> : मुखिया पेज\n"
             "<b>/my_requests</b> : मेरे अनुरोध\n"
@@ -287,8 +308,15 @@ async def sim_start(message: Message, state: FSMContext):
             [InlineKeyboardButton(text="ℹ️ Know about Join Agent", callback_data="btn_about")],
             [InlineKeyboardButton(text="👤 मुखिया पेज पर जाएँ", callback_data="btn_main")],
         ])
+        if first_visit:
+            heading = (
+                "🎉🎉 <b>Welcome to SIM PORTING BOT</b>\n\n"
+                f"🌸✨ नमस्ते <b>{display_name}</b>! आपका स्वागत है। ✨🌸\n\n"
+            )
+        else:
+            heading = "🏠 <b>मुख्य पेज</b>\n\n"
         await message.answer(
-            "🎉🎉 <b>Wellcome to SIM PORTING BOT</b>\n\n"
+            heading +
             "📋 <b>कमांड्स:</b>\n\n"
             "<b>/start</b> : मुखिया पेज पर जाएँ\n"
             "<b>/my_requests</b> : मेरे अनुरोध\n"
