@@ -1,5 +1,6 @@
 import asyncio
 import json
+import html
 import logging
 import sqlite3
 import os
@@ -228,14 +229,6 @@ class MNPForm(StatesGroup):
     upc_first4 = State()
     location_share = State()
 
-class AgentForm(StatesGroup):
-    name = State()
-    phone = State()
-    state = State()
-    district = State()
-    village = State()
-    skill = State()
-
 class LoginForm(StatesGroup):
     waiting = State()
 
@@ -341,7 +334,7 @@ async def claim(cb:CallbackQuery):
     cur.execute("UPDATE requests SET status='claimed',accepted_by=? WHERE id=?",(uid,rid))
     cur.execute("UPDATE user_accounts SET balance=balance+10,billing_month=CASE WHEN balance=0 THEN ? ELSE billing_month END,updated_at=? WHERE user_id=?",(m,now,uid)); conn.commit()
     keys=["Name","Father's Name","Mobile Number","Contact Number","State","District","Village","DIGIPIN","UPC First 4 Digits","Port From","Port To"]
-    details="\n".join(f"<b>{k}:</b> {v or '—'}" for k,v in zip(keys,d))
+    details="\n".join(f"<b>{k}:</b> {html.escape(str(v)) if v is not None else '—'}" for k,v in zip(keys,d))
     await cb.answer("Accepted — ₹10 Bill added.")
     await cb.message.answer(f"✅ <b>Request #{rid} Accepted</b>\n₹10 आपके Bill में जोड़ दिए गए हैं।\n\n🔐 <b>Personal Details</b>\n{details}",parse_mode="HTML")
     try: await ctrl_bot.send_message(ADMIN_ID,f"Request #{rid} accepted by <code>{uid}</code>. ₹10 added.",parse_mode="HTML")
@@ -372,8 +365,6 @@ async def pay_bill(cb:CallbackQuery):
     uid=cb.from_user.id; verified,balance,month=account(uid); amount=balance if verified else 1; kind="monthly" if verified else "initial"
     if amount<=0:return await cb.answer("कोई Pending Bill नहीं है।",show_alert=True)
     await cb.answer(); await payment_prompt(cb.message,amount,kind); await billing_state_set(cb.message,uid,amount,kind)
-
-@sim_dp.message(Command("my_requests"))
 
 @sim_dp.message(Command("my_requests"))
 async def sim_myreq_cmd(message:Message):
