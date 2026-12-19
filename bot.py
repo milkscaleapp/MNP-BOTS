@@ -303,8 +303,8 @@ async def sim_my_bill_button(cb:CallbackQuery):
         body="🧾 <b>My Bill</b>\n\nआपका Payment Verification में है।"
         buttons=[[InlineKeyboardButton(text="« Back",callback_data="btn_home")]]
     elif not verified:
-        body="🧾 <b>My Bill</b>\n\nपहली बार Personal Details देखने के लिए ₹1 का Payment जरूरी है।"
-        buttons=[[InlineKeyboardButton(text="💳 Pay ₹1",callback_data="pay_bill")],[InlineKeyboardButton(text="« Back",callback_data="btn_home")]]
+        body="🧾 <b>My Bill</b>\n\nBakaya Bill Amount: <b>₹1</b>"
+        buttons=[[InlineKeyboardButton(text="💳 Pay Now",callback_data="pay_bill")],[InlineKeyboardButton(text="« Back",callback_data="btn_home")]]
     elif balance>0:
         body=f"🧾 <b>My Bill</b>\n\nPending Amount: <b>₹{balance}</b>"
         buttons=[[InlineKeyboardButton(text=f"💳 Pay ₹{balance}",callback_data="pay_bill")],[InlineKeyboardButton(text="« Back",callback_data="btn_home")]]
