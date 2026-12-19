@@ -351,6 +351,10 @@ async def billing_state_set(message,uid,amount,kind):
 async def payment_photo(message:Message,state:FSMContext):
     data=await state.get_data(); amount=int(data.get("payment_amount",0)); kind=data.get("payment_type")
     if amount<=0 or kind not in ("initial","monthly"): await state.clear(); return await message.answer("Payment request नहीं मिला। /start करें।")
+    cur.execute("SELECT id FROM billing_payments WHERE user_id=? AND status='pending' LIMIT 1",(message.from_user.id,))
+    if cur.fetchone():
+        await state.clear()
+        return await message.answer("आपका एक Payment पहले से Verification में है। कृपया उसके परिणाम का इंतज़ार करें।")
     fid=message.photo[-1].file_id
     cur.execute("INSERT INTO billing_payments(user_id,amount,payment_type,screenshot_file_id,status,created_at) VALUES(?,?,?,?, 'pending',?)",(message.from_user.id,amount,kind,fid,datetime.utcnow().isoformat())); conn.commit(); pid=cur.lastrowid
     kb=InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="✅ Verify",callback_data=f"billok_{pid}"),InlineKeyboardButton(text="❌ Reject",callback_data=f"billno_{pid}")]])
