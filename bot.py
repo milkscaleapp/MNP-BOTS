@@ -273,12 +273,13 @@ def home_kb():
 async def sim_start(message: Message, state: FSMContext):
     await state.clear()
     name=(message.from_user.first_name or "दोस्त").replace("&","&amp;").replace("<","&lt;").replace(">","&gt;")
-    await message.answer(f"<b>Welcome :</b> {name}\n\n🏠 <b>Home Page</b>",parse_mode="HTML",reply_markup=home_kb())
+    await message.answer(f"<b>Hello :</b> {name}\n\n🏠 <b>Home Page</b>",parse_mode="HTML",reply_markup=home_kb())
 
 @sim_dp.callback_query(F.data=="btn_home")
 async def go_home(cb: CallbackQuery,state:FSMContext):
     await state.clear(); await cb.answer()
-    await cb.message.edit_text("🏠 <b>Home Page</b>",parse_mode="HTML",reply_markup=home_kb())
+    name=(cb.from_user.first_name or "दोस्त").replace("&","&amp;").replace("<","&lt;").replace(">","&gt;")
+    await cb.message.edit_text(f"<b>Hello :</b> {name}\n\n🏠 <b>Home Page</b>",parse_mode="HTML",reply_markup=home_kb())
 
 @sim_dp.callback_query(F.data=="btn_apply")
 async def apply_page(cb:CallbackQuery):
