@@ -252,6 +252,9 @@ class SendIdForm(StatesGroup):
 class UPISettingsForm(StatesGroup):
     waiting_upi_id = State()
 
+class PaymentAmountForm(StatesGroup):
+    waiting_amount = State()
+
 # ============================================================
 # ============ भाग 1: @sim_porting_bot =====================
 # ============================================================
@@ -376,14 +379,20 @@ def get_upi_id():
     row = cur.fetchone()
     return row[0].strip() if row and row[0] else UPI_ID
 
-def make_upi_qr(upi_id, amount, kind):
+_QR_CACHE = {}
+
+def make_upi_qr(upi_id, kind):
+    # Stable amount-free QR; the same image is reused for every payment.
     note = "SIM Porting Initial Fee" if kind == "initial" else "SIM Porting Monthly Bill"
-    params = {"pa": upi_id, "pn": "MNP Service", "am": f"{amount:.2f}", "cu": "INR", "tn": note}
-    uri = "upi://pay?" + urlencode(params)
-    image = qrcode.make(uri)
-    buffer = io.BytesIO()
-    image.save(buffer, format="PNG")
-    return uri, BufferedInputFile(buffer.getvalue(), filename="payment-qr.png")
+    key = (upi_id, note)
+    if key not in _QR_CACHE:
+        uri = "upi://pay?" + urlencode({"pa": upi_id, "pn": "MNP Service", "cu": "INR", "tn": note})
+        image = qrcode.make(uri)
+        buffer = io.BytesIO()
+        image.save(buffer, format="PNG")
+        _QR_CACHE[key] = (uri, buffer.getvalue())
+    uri, data = _QR_CACHE[key]
+    return uri, BufferedInputFile(data, filename="payment-qr.png")
 
 async def payment_prompt(uid,amount,kind):
     upi_id = get_upi_id()
@@ -392,25 +401,34 @@ async def payment_prompt(uid,amount,kind):
         try: await ctrl_bot.send_message(ADMIN_ID, "⚠️ Payment paused: Controller Bot में UPI ID set करें।")
         except Exception: pass
         return False
-    uri, qr_file = make_upi_qr(upi_id, amount, kind)
-    # Telegram inline URL buttons do not support the upi:// protocol.
-    # Open an HTTPS bridge page; the user taps once more there to launch a UPI app.
-    bridge_url = "https://milkscaleapp.github.io/MNP-BOTS/pay.html?" + urlencode({
-        "pa": upi_id, "pn": "MNP Service", "am": f"{amount:.2f}",
-        "cu": "INR", "tn": "SIM Porting Initial Fee" if kind == "initial" else "SIM Porting Monthly Bill"
+    _, qr_file = make_upi_qr(upi_id, kind)
+    note = "SIM Porting Initial Fee" if kind == "initial" else "SIM Porting Monthly Bill"
+    page_url = "https://milkscaleapp.github.io/MNP-BOTS/qr.html?" + urlencode({
+        "pa": upi_id, "pn": "MNP Service", "am": str(amount), "cu": "INR", "tn": note
     })
     keyboard = InlineKeyboardMarkup(inline_keyboard=[
-        [InlineKeyboardButton(text=f"💳 Pay ₹{amount} Now", url=bridge_url)],
+        [InlineKeyboardButton(text="🌐 Open QR Payment Page", url=page_url)],
         [InlineKeyboardButton(text="📋 Show UPI ID", callback_data="copy_upi_id")]
     ])
     caption = (
         f"💳 <b>Payment: ₹{amount}</b>\n\n"
         f"UPI ID: <code>{html.escape(upi_id)}</code>\n"
-        "QR scan करें या Pay Now दबाएँ।\n\n"
-        "Payment करने के बाद Screenshot इसी Private Chat में Photo के रूप में भेजें।"
+        "ऊपर QR scan करें या Payment Page खोलें।\n"
+        "पेमेंट के बाद Step 4 के अनुसार Screenshot इसी चैट में Photo के रूप में भेजें।"
     )
     await sim_bot.send_photo(uid, qr_file, caption=caption, parse_mode="HTML", reply_markup=keyboard)
     return True
+
+async def ask_payment_amount(uid,kind,state):
+    verified,balance,month = account(uid)
+    await state.update_data(payment_kind=kind, payment_max=balance)
+    await state.set_state(PaymentAmountForm.waiting_amount)
+    await sim_bot.send_message(
+        uid,
+        f"💳 <b>कितने रुपये जमा करने हैं?</b>\n\nआपका कुल Pending Bill: <b>₹{balance}</b>\n"
+        f"₹1 से ₹{balance} तक रकम भेजें।\n\nCancel करने के लिए /cancel भेजें।",
+        parse_mode="HTML"
+    )
 
 @sim_dp.callback_query(F.data == "copy_upi_id")
 async def copy_upi_id(cb: CallbackQuery):
@@ -420,7 +438,7 @@ async def copy_upi_id(cb: CallbackQuery):
     await cb.answer(f"UPI ID: {upi_id}", show_alert=True)
 
 @sim_dp.callback_query(F.data.startswith("claim_"))
-async def claim(cb:CallbackQuery):
+async def claim(cb:CallbackQuery,state:FSMContext):
     if not cb.message or cb.message.chat.type != "private":
         return await cb.answer("Personal details के लिए SIM Porting Bot को Private Chat में खोलें।", show_alert=True)
     try:
@@ -445,10 +463,9 @@ async def claim(cb:CallbackQuery):
             await cb.message.answer("कृपया Bot को Private Chat में /start करके फिर Inbox से Accept करें।")
         return
     if locked(uid):
-        await cb.answer("पिछले महीने का Bill बाकी है।",show_alert=True)
+        await cb.answer("पिछले महीने का Bill बाकी है।")
         try:
-            ok = await payment_prompt(uid,balance,"monthly")
-            if ok: await billing_state_set(uid,balance,"monthly")
+            await ask_payment_amount(uid,"monthly",state)
         except Exception:
             await cb.message.answer("कृपया Bot को Private Chat में /start करके फिर Inbox से Accept करें।")
         return
@@ -500,7 +517,7 @@ async def payment_photo(message:Message):
     await message.answer("Screenshot मिल गया है। Verification के बाद Access चालू हो जाएगा।")
 
 @sim_dp.callback_query(F.data=="pay_bill")
-async def pay_bill(cb:CallbackQuery):
+async def pay_bill(cb:CallbackQuery,state:FSMContext):
     uid=cb.from_user.id
     if not cb.message or cb.message.chat.type != "private":
         return await cb.answer("Private Chat में /bill command इस्तेमाल करें।", show_alert=True)
@@ -508,10 +525,31 @@ async def pay_bill(cb:CallbackQuery):
     if cur.fetchone(): return await cb.answer("Payment पहले से Verification में है।", show_alert=True)
     verified,balance,month=account(uid); amount=balance if verified else 1; kind="monthly" if verified else "initial"
     if verified and amount<=0:return await cb.answer("कोई Pending Bill नहीं है।",show_alert=True)
-    await cb.answer(); await payment_prompt(uid,amount,kind); await billing_state_set(uid,amount,kind)
+    await cb.answer()
+    if kind == "initial":
+        ok = await payment_prompt(uid,1,"initial")
+        if ok: await billing_state_set(uid,1,"initial")
+    else:
+        await ask_payment_amount(uid,"monthly",state)
+
+@sim_dp.message(PaymentAmountForm.waiting_amount)
+async def payment_amount_received(message:Message,state:FSMContext):
+    raw=(message.text or "").strip()
+    if raw == "/cancel":
+        await state.clear()
+        return await message.answer("❌ Payment cancel कर दिया गया।")
+    if not raw.isdigit():
+        return await message.answer("कृपया केवल रुपये में पूरी संख्या भेजें। जैसे: 10")
+    data=await state.get_data()
+    amount=int(raw); maximum=int(data.get("payment_max",0)); kind=data.get("payment_kind")
+    if amount < 1 or amount > maximum or kind != "monthly":
+        return await message.answer(f"रकम ₹1 से ₹{maximum} के बीच होनी चाहिए।")
+    await state.clear()
+    ok=await payment_prompt(message.from_user.id,amount,kind)
+    if ok: await billing_state_set(message.from_user.id,amount,kind)
 
 @sim_dp.message(Command("bill"))
-async def sim_bill_cmd(message:Message):
+async def sim_bill_cmd(message:Message,state:FSMContext):
     uid=message.from_user.id
     cur.execute("SELECT id FROM billing_payments WHERE user_id=? AND status='pending' LIMIT 1", (uid,))
     if cur.fetchone(): return await message.answer("आपका Payment पहले से Verification में है। कृपया परिणाम का इंतज़ार करें।")
@@ -519,8 +557,11 @@ async def sim_bill_cmd(message:Message):
     amount=balance if verified else 1
     kind="monthly" if verified else "initial"
     if verified and amount<=0: return await message.answer("आपका कोई Pending Bill नहीं है।")
-    ok = await payment_prompt(uid,amount,kind)
-    if ok: await billing_state_set(uid,amount,kind)
+    if kind == "initial":
+        ok = await payment_prompt(uid,1,"initial")
+        if ok: await billing_state_set(uid,1,"initial")
+    else:
+        await ask_payment_amount(uid,"monthly",state)
 
 @sim_dp.message(Command("my_requests"))
 async def sim_myreq_cmd(message:Message):
