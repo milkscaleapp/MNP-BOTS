@@ -4,6 +4,7 @@ import html
 import logging
 import sqlite3
 import os
+import re
 import time
 import io
 from urllib.parse import urlencode
