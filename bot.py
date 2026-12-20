@@ -764,9 +764,7 @@ async def start_port(callback: CallbackQuery, state: FSMContext):
         parse_mode="HTML",
         reply_markup=InlineKeyboardMarkup(inline_keyboard=[
             [InlineKeyboardButton(text="« Back",callback_data="port_back"),
-             InlineKeyboardButton(text="✅ Confirm",callback_data="port_confirm")],
-            [InlineKeyboardButton(text="ℹ️ Current Operator",callback_data="port_info_current"),
-             InlineKeyboardButton(text="ℹ️ Want Operator",callback_data="port_info_want")]
+             InlineKeyboardButton(text="✅ Confirm",callback_data="port_confirm")]
         ]))
 
 @sim_dp.callback_query(F.data == "port_confirm")
@@ -777,13 +775,6 @@ async def port_confirm(cb: CallbackQuery,state:FSMContext):
         "<b>Basic :</b>\n\n1. अपना Current Operator और जिस Operator में Port कराना है, उसका नाम भेजें।\n"
         "Example: <code>Vi to Jio</code>",parse_mode="HTML")
     await state.set_state(MNPForm.from_to)
-
-@sim_dp.callback_query(F.data.in_({"port_info_current","port_info_want"}))
-async def port_operator_info(cb:CallbackQuery):
-    if cb.data == "port_info_current":
-        await cb.answer("Current Operator: आपकी SIM अभी जिस कंपनी की है। जैसे Vi, Jio, Airtel या BSNL।",show_alert=True)
-    else:
-        await cb.answer("Want Operator: जिस कंपनी में आप अपनी SIM Port कराना चाहते हैं। जैसे Jio, Vi, Airtel या BSNL।",show_alert=True)
 
 @sim_dp.callback_query(F.data=="port_back")
 async def port_back(cb:CallbackQuery,state:FSMContext):
