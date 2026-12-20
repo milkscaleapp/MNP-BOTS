@@ -772,7 +772,8 @@ async def port_confirm(cb: CallbackQuery,state:FSMContext):
     await cb.answer()
     await state.update_data(user_name=cb.from_user.full_name)
     await cb.message.answer(
-        "<b>Basic :</b>\n\n1. अपना Current Operator और जिस Operator में Port कराना है, उसका नाम भेजें।\n\n"
+        "<b>Basic :</b>\n\n"
+        "1. <u>Current Operator</u> to <u>Want Operator</u> लिखकर भेजें।\n\n"
         "• <b>Current Operator:</b> जिस कंपनी की SIM अभी आपके पास है।\n"
         "• <b>Want Operator:</b> जिस कंपनी में आप SIM Port कराना चाहते हैं।\n\n"
         "Example: <code>Vi to Jio</code>",parse_mode="HTML")
