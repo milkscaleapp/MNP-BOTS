@@ -336,11 +336,11 @@ async def sim_about_button(cb:CallbackQuery):
 
 @sim_dp.callback_query(F.data=="btn_my_requests")
 async def sim_myreq_button(cb:CallbackQuery):
-    cur.execute("SELECT id,from_company,to_company,status FROM requests WHERE user_id=? ORDER BY id DESC LIMIT 10",(cb.from_user.id,)); rows=cur.fetchall()
+    cur.execute("SELECT id,from_company,to_company,status,request_type FROM requests WHERE user_id=? ORDER BY id DESC LIMIT 10",(cb.from_user.id,)); rows=cur.fetchall()
     if not rows:
         body="📋 <b>My Requests</b>\n\nअभी आपने कोई Request Submit नहीं की है।"
     else:
-        body="📋 <b>My Requests</b>\n\n"+"\n\n".join(f"#{r[0]} | {html.escape(str(r[1] or '—'))} → {html.escape(str(r[2] or '—'))}\nStatus: <b>{html.escape(str(r[3] or '—'))}</b>" for r in rows)
+        body="📋 <b>My Requests</b>\n\n"+"\n\n".join(f"#{r[0]} | {html.escape(str(r[4] or (str(r[1] or '—')+' → '+str(r[2] or '—'))))}\nStatus: <b>{html.escape(str(r[3] or '—'))}</b>" for r in rows)
     await cb.answer()
     await cb.message.edit_text(body,parse_mode="HTML",reply_markup=InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="« Back",callback_data="btn_home")]]))
 
@@ -726,9 +726,9 @@ async def sim_bill_cmd(message:Message,state:FSMContext):
 
 @sim_dp.message(Command("my_requests"))
 async def sim_myreq_cmd(message:Message):
-    cur.execute("SELECT id,from_company,to_company,status FROM requests WHERE user_id=? ORDER BY id DESC LIMIT 10",(message.from_user.id,)); rows=cur.fetchall()
+    cur.execute("SELECT id,from_company,to_company,status,request_type FROM requests WHERE user_id=? ORDER BY id DESC LIMIT 10",(message.from_user.id,)); rows=cur.fetchall()
     if not rows:return await message.answer("अभी आपने कोई Request Submit नहीं की है।")
-    await message.answer("📋 <b>Your Requests</b>\n\n"+"\n\n".join(f"#{r[0]} | {html.escape(str(r[1] or '—'))} → {html.escape(str(r[2] or '—'))}\nStatus: <b>{html.escape(str(r[3] or '—'))}</b>" for r in rows),parse_mode="HTML")
+    await message.answer("📋 <b>Your Requests</b>\n\n"+"\n\n".join(f"#{r[0]} | {html.escape(str(r[4] or (str(r[1] or '—')+' → '+str(r[2] or '—'))))}\nStatus: <b>{html.escape(str(r[3] or '—'))}</b>" for r in rows),parse_mode="HTML")
 
 @sim_dp.message(Command("help"))
 async def sim_help_cmd(message:Message):
