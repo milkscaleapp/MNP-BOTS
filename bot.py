@@ -371,10 +371,10 @@ async def apply_page(cb:CallbackQuery):
         "📝 <b>Apply</b>\n\nजिस सेवा के लिए Request भेजनी है, उसे चुनें।",
         parse_mode="HTML",
         reply_markup=InlineKeyboardMarkup(inline_keyboard=[
-            [InlineKeyboardButton(text="📱 SIM Port",callback_data="btn_port")],
-            [InlineKeyboardButton(text="🔋 Recharge",callback_data="btn_recharge")],
-            [InlineKeyboardButton(text="📵 Get Lost SIM",callback_data="btn_lost_sim")],
-            [InlineKeyboardButton(text="✍️ Manual Request",callback_data="btn_manual")],
+            [InlineKeyboardButton(text="📱 SIM Port",callback_data="btn_port"),
+             InlineKeyboardButton(text="🔋 Recharge",callback_data="btn_recharge")],
+            [InlineKeyboardButton(text="📵 Get Lost SIM",callback_data="btn_lost_sim"),
+             InlineKeyboardButton(text="✍️ Manual Request",callback_data="btn_manual")],
             [InlineKeyboardButton(text="« Back",callback_data="btn_home")]
         ]))
 
