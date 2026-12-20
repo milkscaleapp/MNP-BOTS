@@ -411,8 +411,8 @@ async def general_request_details(message:Message, state:FSMContext):
     if len(value) > 3000:
         return await message.answer("जानकारी 3000 अक्षरों से कम रखें।")
     await state.update_data(request_details=value)
-    await state.set_state(GeneralRequestForm.name)
-    await message.answer("👤 अपना पूरा नाम भेजें।")
+    await state.set_state(GeneralRequestForm.phone)
+    await message.answer("👤 <b>Personal Info — 1/2</b>\\n\\nअपना Contact Number भेजें।",parse_mode="HTML")
 
 @sim_dp.message(GeneralRequestForm.name)
 async def general_request_name(message:Message, state:FSMContext):
