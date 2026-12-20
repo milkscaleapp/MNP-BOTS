@@ -274,15 +274,18 @@ def req_summary_kb():
     ])
 
 def build_summary(data):
+    safe=lambda key: html.escape(str(data.get(key) or "—"))
     return (
-        "📋 <b>Your Details</b>\n\n"
-        f"1️⃣ Company: <b>{data.get('from_company')}</b> → <b>{data.get('to_company')}</b>\n"
-        f"2️⃣ Number: <b>{data.get('phone')}</b> / <b>{data.get('contact_phone')}</b>\n"
-        f"3️⃣ Name: <b>{data.get('name')}</b> / <b>{data.get('father_name')}</b>\n"
-        f"4️⃣ Location: <b>{data.get('state')}</b> / <b>{data.get('district')}</b> / <b>{data.get('village')}</b>\n"
-        f"5️⃣ DIGIPIN: <b>{data.get('digipin') or 'N/A'}</b>\n"
-        f"6️⃣ UPC: <b>{data.get('upc_first4')}</b>\n\n"
-        "If everything is correct, press <b>✅ Send</b> ; otherwise press <b>✏️ Edit</b> to edit."
+        "📋 <b>SIM Port Request Details</b>\\n\\n"
+        "🧾 <b>Basic Details</b>\\n"
+        f"Current Operator: <b>{safe('from_company')}</b>\\n"
+        f"Want Operator: <b>{safe('to_company')}</b>\\n"
+        f"Mobile Number: <b>{safe('phone')}</b>\\n"
+        f"UPC First 4 Digits: <b>{safe('upc_first4')}</b>\\n\\n"
+        "👤 <b>Personal Info</b>\\n"
+        f"Contact Number: <b>{safe('contact_phone')}</b>\\n"
+        f"DIGIPIN Location: <b>{safe('digipin')}</b>\\n\\n"
+        "अगर सभी जानकारी सही है, तो <b>✅ Send</b> दबाएँ; बदलाव के लिए <b>✏️ Edit</b> दबाएँ।"
     )
 
 def home_kb():
@@ -390,7 +393,12 @@ async def start_general_request(cb:CallbackQuery, state:FSMContext):
     await state.update_data(request_type=kind)
     await state.set_state(GeneralRequestForm.details)
     await cb.answer()
-    await cb.message.answer(prompt + "\n\n/cancel भेजकर Request रोक सकते हैं।", parse_mode="HTML")
+    await cb.message.answer(
+        f"{prompt}\\n\\n<b>📋 Apply करने से पहले ये जानकारी तैयार रखें:</b>\\n\\n"
+        "🧾 <b>Basic Details</b>\\nआपको कौन-सी सेवा चाहिए और उससे जुड़ी जरूरी जानकारी।\\n\\n"
+        "👤 <b>Personal Info</b>\\n1. Contact Number\\n2. Address / DIGIPIN Location\\n3. Share Location\\n\\n"
+        "अब अपनी Request की पूरी जानकारी लिखें।\\n\\n/cancel भेजकर Request रोक सकते हैं।",
+        parse_mode="HTML")
 
 @sim_dp.message(GeneralRequestForm.details)
 async def general_request_details(message:Message, state:FSMContext):
@@ -735,169 +743,163 @@ async def sim_help_cmd(message:Message):
     await message.answer(about_text(),parse_mode="HTML",reply_markup=InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="🏠 Home",callback_data="btn_home")]]))
 
 # ---------- SIM Port ----------
-
-# ---------- SIM Port ----------
 @sim_dp.callback_query(F.data == "btn_port")
 async def start_port(callback: CallbackQuery, state: FSMContext):
+    await state.clear()
+    await state.update_data(request_type="SIM Port")
     await callback.answer()
-    kb = InlineKeyboardMarkup(inline_keyboard=[
-        [
-            InlineKeyboardButton(text="« Back", callback_data="port_back"),
-            InlineKeyboardButton(text="✅ Confirm", callback_data="port_confirm"),
-        ],
-    ])
     await callback.message.edit_text(
-        "📋 <b>SIM Port Request</b>\n\n"
-        "नीचे दी गई details fill करें 👇\n\n"
-        "1️⃣ <b>Port From / To</b>\n\n"
-        "2️⃣ <b>Mobile Number / Contact Number</b>\n\n"
-        "3️⃣ <b>Name / Father's Name</b>\n\n"
-        "4️⃣ <b>State / District / Village</b>\n\n"
-        "5️⃣ <b>📍 Share Location</b>\n\n"
-        "6️⃣ <b>UPC code के first 4 digits</b>\n\n"
-        "अगर आप सहमत हैं, तो नीचे <b>Confirm</b> दबाएँ ✅",
-        parse_mode="HTML", reply_markup=kb)
+        "📋 <b>SIM Port Request</b>\\n\\n"
+        "Apply करने से पहले नीचे दी गई जानकारी तैयार रखें।\\n\\n"
+        "🧾 <b>Basic Details</b>\\n"
+        "1. Current Operator\\n2. Want Operator\\n"
+        "3. जिस Mobile Number को Port कराना है\\n"
+        "4. UPC Code के First 4 Digits\\n\\n"
+        "👤 <b>Personal Info</b>\\n"
+        "1. Contact Number\\n2. DIGIPIN Location (Location Share करने पर बनेगी)\\n\\n"
+        "आपकी सहमति के बाद नीचे Confirm दबाएँ।",
+        parse_mode="HTML",
+        reply_markup=InlineKeyboardMarkup(inline_keyboard=[
+            [InlineKeyboardButton(text="« Back",callback_data="port_back"),
+             InlineKeyboardButton(text="✅ Confirm",callback_data="port_confirm")]
+        ]))
 
 @sim_dp.callback_query(F.data == "port_confirm")
-async def port_confirm(cb: CallbackQuery, state: FSMContext):
+async def port_confirm(cb: CallbackQuery,state:FSMContext):
     await cb.answer()
     await cb.message.answer(
-        "1️⃣ आपका current SIM जिस company का है उसे <b>/</b> के <b>left</b> और जिस company में port करना चाहते हैं उसे <b>/</b> के <b>right</b> format में लिखकर भेजें।\n\n"
-        "<b>Example:</b> <code>Jio / Vi</code>",
-        parse_mode="HTML")
+        "🧾 <b>Basic Details — 1/3</b>\\n\\nCurrent Operator / Want Operator भेजें।\\n"
+        "Example: <code>Jio / Vi</code>",parse_mode="HTML")
     await state.set_state(MNPForm.from_to)
 
 @sim_dp.callback_query(F.data=="port_back")
 async def port_back(cb:CallbackQuery,state:FSMContext):
-    await state.clear(); await cb.answer("Back")
-    await cb.message.edit_text("📝 <b>Apply</b>\n\nजिस सेवा के लिए Request भेजनी है, उसे चुनें।",parse_mode="HTML",reply_markup=InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="📱 SIM Port",callback_data="btn_port")],[InlineKeyboardButton(text="🔋 Recharge",callback_data="btn_recharge")],[InlineKeyboardButton(text="📵 Get Lost SIM",callback_data="btn_lost_sim")],[InlineKeyboardButton(text="✍️ Manual Request",callback_data="btn_manual")],[InlineKeyboardButton(text="« Back",callback_data="btn_home")]]))
-
-
+    await state.clear()
+    await cb.answer("Back")
+    await cb.message.edit_text("📝 <b>Apply</b>\\n\\nजिस सेवा के लिए Request भेजनी है, उसे चुनें।",
+        parse_mode="HTML",reply_markup=InlineKeyboardMarkup(inline_keyboard=[
+            [InlineKeyboardButton(text="📱 SIM Port",callback_data="btn_port"),
+             InlineKeyboardButton(text="🔋 Recharge",callback_data="btn_recharge")],
+            [InlineKeyboardButton(text="📵 Get Lost SIM",callback_data="btn_lost_sim"),
+             InlineKeyboardButton(text="✍️ Manual Request",callback_data="btn_manual")],
+            [InlineKeyboardButton(text="« Back",callback_data="btn_home")]
+        ]))
 
 @sim_dp.message(MNPForm.from_to)
-async def user_from_to(message: Message, state: FSMContext):
-    if "/" not in message.text:
-        return await message.answer("❌ Please <b>Company / Company</b> के format में भेजें।\nExample: <code>Jio / Vi</code>", parse_mode="HTML")
-    a, b = message.text.split("/", 1)
-    await state.update_data(from_company=a.strip(), to_company=b.strip())
-    await message.answer(
-        "2️⃣ जिस mobile number को port कराना चाहते हैं उसे <b>/</b> के <b>left</b> और जिस number पर Agent आपसे contact करेगा उसे <b>/</b> के <b>right</b> format में लिखकर भेजें।\n\n"
-        "<b>Example:</b> <code>1234567890 / 0987654321</code>",
-        parse_mode="HTML")
+async def user_from_to(message:Message,state:FSMContext):
+    value=(message.text or "").strip()
+    if "/" not in value:
+        return await message.answer("❌ Current Operator / Want Operator format भेजें। Example: <code>Jio / Vi</code>",parse_mode="HTML")
+    a,b=value.split("/",1)
+    if not a.strip() or not b.strip():
+        return await message.answer("❌ दोनों Operator के नाम लिखें।")
+    await state.update_data(from_company=a.strip(),to_company=b.strip())
+    await message.answer("🧾 <b>Basic Details — 2/3</b>\\n\\nPort कराने वाला 10-digit Mobile Number भेजें।",parse_mode="HTML")
     await state.set_state(MNPForm.phones)
 
 @sim_dp.message(MNPForm.phones)
-async def user_phones(message: Message, state: FSMContext):
-    if "/" not in message.text:
-        return await message.answer("❌ Please <b>Number / Number</b> के format में भेजें।\nExample: <code>1234567890 / 0987654321</code>", parse_mode="HTML")
-    a, b = message.text.split("/", 1)
-    await state.update_data(phone=a.strip(), contact_phone=b.strip())
-    await message.answer(
-        "3️⃣ अपना Name <b>/</b> के <b>left</b> और Father's Name <b>/</b> के <b>right</b> format में लिखकर भेजें।\n\n"
-        "<b>Example:</b> <code>monu / mohanpal</code>",
-        parse_mode="HTML")
-    await state.set_state(MNPForm.names)
-
-@sim_dp.message(MNPForm.names)
-async def user_names(message: Message, state: FSMContext):
-    if "/" not in message.text:
-        return await message.answer("❌ Please <b>Name / Father's Name</b> के format में भेजें।\nExample: <code>monu / mohanpal</code>", parse_mode="HTML")
-    a, b = message.text.split("/", 1)
-    await state.update_data(name=a.strip(), father_name=b.strip())
-    await message.answer(
-        "4️⃣ अपना <b>State / District / Village</b> इसी format में भेजें।\n\n"
-        "<b>Example:</b> <code>UP / Meerut / Agwanpur</code>",
-        parse_mode="HTML")
-    await state.set_state(MNPForm.location_parts)
-
-@sim_dp.message(MNPForm.location_parts)
-async def user_location_parts(message: Message, state: FSMContext):
-    parts = [p.strip() for p in message.text.split("/")]
-    if len(parts) != 3:
-        return await message.answer("❌ Please <b>State / District / Village</b> के format में भेजें।\nExample: <code>UP / Meerut / Agwanpur</code>", parse_mode="HTML")
-    await state.update_data(state=parts[0], district=parts[1], village=parts[2])
-    kb = ReplyKeyboardMarkup(keyboard=[
-        [KeyboardButton(text="📍 Share Location", request_location=True)]
-    ], resize_keyboard=True, one_time_keyboard=True)
-    await message.answer(
-        "5️⃣ <b>📍 Share Location</b> (नीचे दिए button को दबाएँ)",
-        parse_mode="HTML", reply_markup=kb)
-    await state.set_state(MNPForm.location_share)
-
-@sim_dp.message(MNPForm.location_share, F.location)
-async def user_location_share(message: Message, state: FSMContext):
-    lat = message.location.latitude
-    lon = message.location.longitude
-    await state.update_data(latitude=lat, longitude=lon)
-    digipin_code = encode_digipin(lat, lon)
-    await state.update_data(digipin=digipin_code or "N/A")
-    await message.answer(
-        "6️⃣ अब <b>UPC code के first 4 digits</b> भेजें:",
-        parse_mode="HTML", reply_markup=ReplyKeyboardRemove())
+async def user_phones(message:Message,state:FSMContext):
+    value=(message.text or "").strip()
+    digits="".join(ch for ch in value if ch.isdigit())
+    if len(digits)!=10:
+        return await message.answer("❌ कृपया 10 अंकों का सही Mobile Number भेजें।")
+    await state.update_data(phone=digits)
+    await message.answer("🧾 <b>Basic Details — 3/3</b>\\n\\nUPC Code के First 4 Digits भेजें।",parse_mode="HTML")
     await state.set_state(MNPForm.upc_first4)
 
-@sim_dp.message(MNPForm.location_share)
-async def user_location_wrong(message: Message):
-    await message.answer("❌ Please नीचे दिए button से अपनी <b>Location</b> share करें।")
-
 @sim_dp.message(MNPForm.upc_first4)
-async def user_upc(message: Message, state: FSMContext):
-    txt = message.text.strip()
-    if not (txt.isdigit() and len(txt) == 4):
-        return await message.answer("❌ Please 4-digit UPC code enter करें।")
+async def user_upc(message:Message,state:FSMContext):
+    txt=(message.text or "").strip()
+    if not (txt.isdigit() and len(txt)==4):
+        return await message.answer("❌ कृपया UPC Code के केवल 4 digits भेजें।")
     await state.update_data(upc_first4=txt)
-    data = await state.get_data()
-    await message.answer(
-        build_summary(data),
-        parse_mode="HTML", reply_markup=req_summary_kb())
+    await state.set_state(MNPForm.names)
+    await message.answer("👤 <b>Personal Info — 1/2</b>\\n\\nAgent के संपर्क के लिए Contact Number भेजें।",parse_mode="HTML")
 
-@sim_dp.callback_query(F.data == "req_edit")
-async def req_edit(cb: CallbackQuery, state: FSMContext):
+@sim_dp.message(MNPForm.names)
+async def user_contact_number(message:Message,state:FSMContext):
+    value=(message.text or "").strip()
+    digits="".join(ch for ch in value if ch.isdigit())
+    if len(digits)<10 or len(digits)>13:
+        return await message.answer("❌ कृपया सही Contact Number भेजें।")
+    await state.update_data(contact_phone=value)
+    kb=ReplyKeyboardMarkup(keyboard=[[KeyboardButton(text="📍 Share Location",request_location=True)]],resize_keyboard=True,one_time_keyboard=True)
+    await state.set_state(MNPForm.location_share)
+    await message.answer("👤 <b>Personal Info — 2/2</b>\\n\\nनीचे दिए गए Button से अपनी Location Share करें। इससे DIGIPIN बनेगा।",parse_mode="HTML",reply_markup=kb)
+
+@sim_dp.message(MNPForm.location_share,F.location)
+async def user_location_share(message:Message,state:FSMContext):
+    lat,lon=message.location.latitude,message.location.longitude
+    code=encode_digipin(lat,lon)
+    await state.update_data(latitude=lat,longitude=lon,digipin=code or "N/A")
+    data=await state.get_data()
+    await message.answer(build_summary(data),parse_mode="HTML",reply_markup=ReplyKeyboardRemove())
+    await message.answer("ऊपर दी गई जानकारी जाँच लें।",reply_markup=req_summary_kb())
+
+@sim_dp.message(MNPForm.location_share)
+async def user_location_wrong(message:Message):
+    await message.answer("❌ कृपया 📍 Share Location Button से Location भेजें।")
+
+@sim_dp.callback_query(F.data=="req_edit")
+async def req_edit(cb:CallbackQuery,state:FSMContext):
     await cb.answer("Edit")
-    await cb.message.edit_text(
-        "✏️ <b>Edit Details</b>\n\n"
-        "जिस detail को update करना है, नीचे उसका button select करें:",
-        parse_mode="HTML",
-        reply_markup=InlineKeyboardMarkup(inline_keyboard=[
-            [InlineKeyboardButton(text="1️⃣ Company", callback_data="edit_1"),
-             InlineKeyboardButton(text="2️⃣ Number", callback_data="edit_2")],
-            [InlineKeyboardButton(text="3️⃣ Name", callback_data="edit_3"),
-             InlineKeyboardButton(text="4️⃣ Location", callback_data="edit_4")],
-            [InlineKeyboardButton(text="5️⃣ DIGIPIN", callback_data="edit_5"),
-             InlineKeyboardButton(text="6️⃣ UPC", callback_data="edit_6")],
-            [InlineKeyboardButton(text="« Back", callback_data="req_back")],
+    await cb.message.edit_text("✏️ <b>Edit Details</b>\\n\\nजिस जानकारी को बदलना है, उसका Button चुनें।",
+        parse_mode="HTML",reply_markup=InlineKeyboardMarkup(inline_keyboard=[
+            [InlineKeyboardButton(text="Current / Want Operator",callback_data="edit_1")],
+            [InlineKeyboardButton(text="Mobile Number",callback_data="edit_2")],
+            [InlineKeyboardButton(text="UPC First 4 Digits",callback_data="edit_3")],
+            [InlineKeyboardButton(text="Contact Number",callback_data="edit_4")],
+            [InlineKeyboardButton(text="📍 DIGIPIN Location",callback_data="edit_5")],
+            [InlineKeyboardButton(text="« Back",callback_data="req_back")]
         ]))
 
-@sim_dp.callback_query(F.data == "req_back")
-async def req_back(cb: CallbackQuery, state: FSMContext):
+@sim_dp.callback_query(F.data=="req_back")
+async def req_back(cb:CallbackQuery,state:FSMContext):
     await cb.answer()
-    data = await state.get_data()
-    await cb.message.edit_text(build_summary(data), parse_mode="HTML", reply_markup=req_summary_kb())
+    await cb.message.edit_text(build_summary(await state.get_data()),parse_mode="HTML",reply_markup=req_summary_kb())
 
 @sim_dp.callback_query(F.data.startswith("edit_"))
-async def edit_field(cb: CallbackQuery, state: FSMContext):
-    field = cb.data.replace("edit_", "")
+async def edit_field(cb:CallbackQuery,state:FSMContext):
+    field=cb.data.replace("edit_","")
     await cb.answer()
-    prompts = {
-        "1": ("1️⃣ Company / Company भेजें (Example: <code>Jio / Vi</code>)", MNPForm.from_to),
-        "2": ("2️⃣ Number / Contact Number भेजें (Example: <code>1234567890 / 0987654321</code>)", MNPForm.phones),
-        "3": ("3️⃣ Name / Father's Name भेजें (Example: <code>monu / mohanpal</code>)", MNPForm.names),
-        "4": ("4️⃣ State / District / Village भेजें (Example: <code>UP / Meerut / Agwanpur</code>)", MNPForm.location_parts),
-        "5": ("5️⃣ 📍 Share Location", MNPForm.location_share),
-        "6": ("6️⃣ UPC code के first 4 digits enter करें", MNPForm.upc_first4),
+    prompts={
+        "1":("Current Operator / Want Operator भेजें। Example: <code>Jio / Vi</code>",MNPForm.from_to),
+        "2":("Port कराने वाला 10-digit Mobile Number भेजें।",MNPForm.phones),
+        "3":("UPC Code के First 4 Digits भेजें।",MNPForm.upc_first4),
+        "4":("Agent के संपर्क के लिए Contact Number भेजें।",MNPForm.names)
     }
     if field in prompts:
-        text, st = prompts[field]
-        await cb.message.edit_text(text, parse_mode="HTML")
+        prompt,st=prompts[field]
+        await cb.message.answer(prompt,parse_mode="HTML")
         await state.set_state(st)
+    elif field=="5":
+        kb=ReplyKeyboardMarkup(keyboard=[[KeyboardButton(text="📍 Share Location",request_location=True)]],resize_keyboard=True,one_time_keyboard=True)
+        await cb.message.answer("📍 अपनी Location Share करें।",reply_markup=kb)
+        await state.set_state(MNPForm.location_share)
 
-@sim_dp.callback_query(F.data == "req_send")
+@sim_dp.callback_query(F.data=="req_send")
 async def req_send(cb:CallbackQuery,state:FSMContext):
-    await cb.answer("Submitting..."); data=await state.get_data(); uid=cb.from_user.id
-    cur.execute("""INSERT INTO requests (user_id,user_name,name,father_name,digipin,latitude,longitude,from_company,to_company,state,district,village,phone,contact_phone,upc_first4,status,created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'pending',?)""",(uid,cb.from_user.full_name,data.get("name"),data.get("father_name"),data.get("digipin"),data.get("latitude"),data.get("longitude"),data.get("from_company"),data.get("to_company"),data.get("state"),data.get("district"),data.get("village"),data.get("phone"),data.get("contact_phone"),data.get("upc_first4"),datetime.utcnow().isoformat())); conn.commit(); rid=cur.lastrowid
-    await cb.message.edit_text(f"✅ आपकी Request #{rid} Submit हो गई है।",parse_mode="HTML")
-    try: await ctrl_bot.send_message(ADMIN_ID,f"📥 New Request #{rid}\n{data.get('from_company')} → {data.get('to_company')}\n{data.get('state')} / {data.get('district')}")
-    except Exception: logging.exception("Controller notification failed")
+    data=await state.get_data()
+    required=("from_company","to_company","phone","contact_phone","upc_first4","latitude","longitude")
+    if any(data.get(k) in (None,"") for k in required):
+        return await cb.answer("जानकारी अधूरी है। कृपया Edit करके पूरी करें।",show_alert=True)
+    uid=cb.from_user.id
+    cur.execute("""INSERT INTO requests (user_id,user_name,digipin,latitude,longitude,from_company,to_company,phone,contact_phone,upc_first4,status,created_at)
+        VALUES (?,?,?,?,?,?,?,?,?,?,'pending',?)""",
+        (uid,cb.from_user.full_name,data.get("digipin"),data.get("latitude"),data.get("longitude"),
+         data.get("from_company"),data.get("to_company"),data.get("phone"),data.get("contact_phone"),
+         data.get("upc_first4"),datetime.utcnow().isoformat()))
+    conn.commit()
+    rid=cur.lastrowid
+    await cb.answer("Submitting...")
+    await cb.message.edit_text(f"✅ आपकी SIM Port Request #{rid} Submit हो गई है।",parse_mode="HTML")
+    try:
+        await ctrl_bot.send_message(ADMIN_ID,
+            f"📥 New SIM Port Request #{rid}\\nOperator: {html.escape(data.get('from_company',''))} → {html.escape(data.get('to_company',''))}\\n"
+            f"Mobile: {html.escape(data.get('phone',''))}\\nContact: {html.escape(data.get('contact_phone',''))}\\n"
+            f"DIGIPIN: {html.escape(data.get('digipin') or 'N/A')}")
+    except Exception:
+        logging.exception("Controller notification failed")
     await state.clear()
 
 # Agent registration and Agent dashboard are retired. Existing legacy database tables are preserved.
