@@ -238,6 +238,7 @@ class MNPForm(StatesGroup):
     location_parts = State()
     upc_first4 = State()
     location_share = State()
+    user_name = State()
 
 class GeneralRequestForm(StatesGroup):
     details = State()
@@ -278,6 +279,7 @@ def build_summary(data):
     return (
         "📋 <b>SIM Port Request Details</b>\n\n"
         "🧾 <b>Basic Details</b>\n"
+        f"Name: <b>{safe('user_name')}</b>\n"
         f"Current Operator: <b>{safe('from_company')}</b>\n"
         f"Want Operator: <b>{safe('to_company')}</b>\n"
         f"Mobile Number: <b>{safe('phone')}</b>\n"
@@ -752,7 +754,7 @@ async def start_port(callback: CallbackQuery, state: FSMContext):
         "📋 <b>SIM Port Request</b>\n"
         "• नीचे दी गई जानकारी भरें।\n\n"
         "<b>Basic:</b>\n"
-        "1. Current Operator to Want Operator\n"
+        "1. <u>Current Operator</u> to <u>Want Operator</u>\n"
         "2. जिस Mobile Number को Port कराना है\n"
         "3. UPC Code\n\n"
         "<b>Personal:</b>\n"
@@ -762,16 +764,26 @@ async def start_port(callback: CallbackQuery, state: FSMContext):
         parse_mode="HTML",
         reply_markup=InlineKeyboardMarkup(inline_keyboard=[
             [InlineKeyboardButton(text="« Back",callback_data="port_back"),
-             InlineKeyboardButton(text="✅ Confirm",callback_data="port_confirm")]
+             InlineKeyboardButton(text="✅ Confirm",callback_data="port_confirm")],
+            [InlineKeyboardButton(text="ℹ️ Current Operator",callback_data="port_info_current"),
+             InlineKeyboardButton(text="ℹ️ Want Operator",callback_data="port_info_want")]
         ]))
 
 @sim_dp.callback_query(F.data == "port_confirm")
 async def port_confirm(cb: CallbackQuery,state:FSMContext):
     await cb.answer()
+    await state.update_data(user_name=cb.from_user.full_name)
     await cb.message.answer(
         "<b>Basic :</b>\n\n1. अपना Current Operator और जिस Operator में Port कराना है, उसका नाम भेजें।\n"
         "Example: <code>Vi to Jio</code>",parse_mode="HTML")
     await state.set_state(MNPForm.from_to)
+
+@sim_dp.callback_query(F.data.in_({"port_info_current","port_info_want"}))
+async def port_operator_info(cb:CallbackQuery):
+    if cb.data == "port_info_current":
+        await cb.answer("Current Operator: आपकी SIM अभी जिस कंपनी की है। जैसे Vi, Jio, Airtel या BSNL।",show_alert=True)
+    else:
+        await cb.answer("Want Operator: जिस कंपनी में आप अपनी SIM Port कराना चाहते हैं। जैसे Jio, Vi, Airtel या BSNL।",show_alert=True)
 
 @sim_dp.callback_query(F.data=="port_back")
 async def port_back(cb:CallbackQuery,state:FSMContext):
@@ -818,6 +830,16 @@ async def user_upc(message:Message,state:FSMContext):
     await state.set_state(MNPForm.names)
     await message.answer("👤 <b>Personal Info — 1/2</b>\n\nAgent के संपर्क के लिए Contact Number भेजें।",parse_mode="HTML")
 
+@sim_dp.message(MNPForm.user_name)
+async def user_edit_name(message:Message,state:FSMContext):
+    value=(message.text or "").strip()
+    if len(value)<2 or len(value)>80:
+        return await message.answer("❌ कृपया 2 से 80 अक्षरों के बीच सही नाम भेजें।")
+    await state.update_data(user_name=value)
+    data=await state.get_data()
+    await message.answer(build_summary(data),parse_mode="HTML",reply_markup=req_summary_kb())
+    await message.answer("ऊपर दी गई जानकारी जाँच लें।")
+
 @sim_dp.message(MNPForm.names)
 async def user_contact_number(message:Message,state:FSMContext):
     value=(message.text or "").strip()
@@ -847,6 +869,7 @@ async def req_edit(cb:CallbackQuery,state:FSMContext):
     await cb.answer("Edit")
     await cb.message.edit_text("✏️ <b>Edit Details</b>\n\nजिस जानकारी को बदलना है, उसका Button चुनें।",
         parse_mode="HTML",reply_markup=InlineKeyboardMarkup(inline_keyboard=[
+            [InlineKeyboardButton(text="Name",callback_data="edit_6")],
             [InlineKeyboardButton(text="Current / Want Operator",callback_data="edit_1")],
             [InlineKeyboardButton(text="Mobile Number",callback_data="edit_2")],
             [InlineKeyboardButton(text="UPC First 4 Digits",callback_data="edit_3")],
@@ -868,7 +891,8 @@ async def edit_field(cb:CallbackQuery,state:FSMContext):
         "1":("अपना Current Operator और जिस Operator में Port कराना है, उसका नाम भेजें। Example: <code>Vi to Jio</code>",MNPForm.from_to),
         "2":("Port कराने वाला 10-digit Mobile Number भेजें।",MNPForm.phones),
         "3":("UPC Code के First 4 Digits भेजें।",MNPForm.upc_first4),
-        "4":("Agent के संपर्क के लिए Contact Number भेजें।",MNPForm.names)
+        "4":("Agent के संपर्क के लिए Contact Number भेजें।",MNPForm.names),
+        "6":("अपना नाम भेजें।",MNPForm.user_name)
     }
     if field in prompts:
         prompt,st=prompts[field]
@@ -888,7 +912,7 @@ async def req_send(cb:CallbackQuery,state:FSMContext):
     uid=cb.from_user.id
     cur.execute("""INSERT INTO requests (user_id,user_name,digipin,latitude,longitude,from_company,to_company,phone,contact_phone,upc_first4,status,created_at)
         VALUES (?,?,?,?,?,?,?,?,?,?,'pending',?)""",
-        (uid,cb.from_user.full_name,data.get("digipin"),data.get("latitude"),data.get("longitude"),
+        (uid,data.get("user_name") or cb.from_user.full_name,data.get("digipin"),data.get("latitude"),data.get("longitude"),
          data.get("from_company"),data.get("to_company"),data.get("phone"),data.get("contact_phone"),
          data.get("upc_first4"),datetime.utcnow().isoformat()))
     conn.commit()
