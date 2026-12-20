@@ -749,15 +749,16 @@ async def start_port(callback: CallbackQuery, state: FSMContext):
     await state.update_data(request_type="SIM Port")
     await callback.answer()
     await callback.message.edit_text(
-        "📋 <b>SIM Port Request</b>\n\n"
-        "Apply करने से पहले नीचे दी गई जानकारी तैयार रखें।\n\n"
-        "🧾 <b>Basic Details</b>\n"
-        "1. Current Operator\n2. Want Operator\n"
-        "3. जिस Mobile Number को Port कराना है\n"
-        "4. UPC Code के First 4 Digits\n\n"
-        "👤 <b>Personal Info</b>\n"
-        "1. Contact Number\n2. DIGIPIN Location (Location Share करने पर बनेगी)\n\n"
-        "आपकी सहमति के बाद नीचे Confirm दबाएँ।",
+        "📋 <b>SIM Port Request</b>\n"
+        "• नीचे दी गई जानकारी भरें।\n\n"
+        "<b>Basic:</b>\n"
+        "1. Current Operator / Want Operator\n"
+        "2. जिस Mobile Number को Port कराना है\n"
+        "3. UPC Code\n\n"
+        "<b>Personal:</b>\n"
+        "4. Contact Number\n"
+        "5. Location\n\n"
+        "आगे बढ़ने के लिए नीचे Confirm दबाएँ।",
         parse_mode="HTML",
         reply_markup=InlineKeyboardMarkup(inline_keyboard=[
             [InlineKeyboardButton(text="« Back",callback_data="port_back"),
