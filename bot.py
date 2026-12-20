@@ -752,7 +752,7 @@ async def start_port(callback: CallbackQuery, state: FSMContext):
         "📋 <b>SIM Port Request</b>\n"
         "• नीचे दी गई जानकारी भरें।\n\n"
         "<b>Basic:</b>\n"
-        "1. Current Operator / Want Operator\n"
+        "1. Current Operator to Want Operator\n"
         "2. जिस Mobile Number को Port कराना है\n"
         "3. UPC Code\n\n"
         "<b>Personal:</b>\n"
@@ -769,8 +769,8 @@ async def start_port(callback: CallbackQuery, state: FSMContext):
 async def port_confirm(cb: CallbackQuery,state:FSMContext):
     await cb.answer()
     await cb.message.answer(
-        "🧾 <b>Basic Details — 1/3</b>\n\nCurrent Operator / Want Operator भेजें।\n"
-        "Example: <code>Jio / Vi</code>",parse_mode="HTML")
+        "🧾 <b>Basic Details — 1/3</b>\n\nअपना Current Operator और जिस Operator में Port कराना है, उसका नाम भेजें।\n"
+        "Example: <code>Vi to Jio</code>",parse_mode="HTML")
     await state.set_state(MNPForm.from_to)
 
 @sim_dp.callback_query(F.data=="port_back")
