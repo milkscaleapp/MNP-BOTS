@@ -803,7 +803,7 @@ async def user_from_to(message:Message,state:FSMContext):
     if not a.strip() or not b.strip():
         return await message.answer("❌ दोनों Operator के नाम लिखें।")
     await state.update_data(from_company=a.strip(),to_company=b.strip())
-    await message.answer("🧾 <b>Basic Details — 2/3</b>\n\nPort कराने वाला 10-digit Mobile Number भेजें।",parse_mode="HTML")
+    await message.answer("<b>Basic :</b>\n\n2. Port कराने वाला 10-digit Mobile Number भेजें।",parse_mode="HTML")
     await state.set_state(MNPForm.phones)
 
 @sim_dp.message(MNPForm.phones)
