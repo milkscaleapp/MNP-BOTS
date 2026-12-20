@@ -280,8 +280,48 @@ def build_summary(data):
 def home_kb():
     return InlineKeyboardMarkup(inline_keyboard=[
         [InlineKeyboardButton(text="📥 Inbox",callback_data="btn_inbox"),InlineKeyboardButton(text="📝 Apply",callback_data="btn_apply")],
-        [InlineKeyboardButton(text="🧾 My Bill",callback_data="btn_my_bill"),InlineKeyboardButton(text="📋 My Requests",callback_data="btn_my_requests")]
+        [InlineKeyboardButton(text="🧾 My Bill",callback_data="btn_my_bill"),InlineKeyboardButton(text="📋 My Requests",callback_data="btn_my_requests")],
+        [InlineKeyboardButton(text="ℹ️ About",callback_data="btn_about")]
     ])
+
+def about_text():
+    return (
+        "<b>ℹ️ About</b>\n"
+        "<i>SIM Porting requests, details, bills aur payment verification ko ek jagah manage karein.</i>\n\n"
+        "<b>Bot se kya kar sakte hain?</b>\n"
+        "📥 Available SIM Port Requests dekhna\n"
+        "📝 Apni SIM Port Request submit karna\n"
+        "🔐 ₹1 first payment verify hone ke baad personal details dekhna\n"
+        "💰 Accepted request par ₹10 bill mein judna\n"
+        "🧾 Bill dekhna aur partial/full payment bhejna\n"
+        "📋 Apni recent requests aur status dekhna\n\n"
+        "<b>Step-by-step istemal</b>\n"
+        "1️⃣ <b>/start</b> bhejein — Home Page khulega.\n"
+        "2️⃣ <b>Apply</b> → <b>SIM Port</b> → <b>Confirm</b> dabayein.\n"
+        "3️⃣ Current company / port wali company bhejein. Example: <code>Jio / Vi</code>\n"
+        "4️⃣ Port hone wala mobile number / contact number bhejein.\n"
+        "5️⃣ Apna naam / pita ka naam bhejein.\n"
+        "6️⃣ State / District / Village bhejein. Example: <code>UP / Meerut / Agwanpur</code>\n"
+        "7️⃣ <b>Share Location</b> button se location bhejein.\n"
+        "8️⃣ UPC code ke first 4 digits bhejein.\n"
+        "9️⃣ Details check karein. Galti ho to <b>Edit</b>, sahi ho to <b>Send</b> dabayein. Request submit ho jayegi.\n\n"
+        "<b>Inbox se request accept karna</b>\n"
+        "🔟 <b>Inbox</b> kholein aur request select karein.\n"
+        "1️⃣1️⃣ Pehli baar ₹1 payment verify karayein. Uske baad eligible request ki personal details milengi.\n"
+        "1️⃣2️⃣ <b>Accept Request</b> dabayein. Request accept hote hi ₹10 aapke bill mein judenge aur details chat mein milengi.\n\n"
+        "<b>Bill aur payment</b>\n"
+        "1️⃣3️⃣ <b>My Bill</b> mein pending bill dekhein.\n"
+        "1️⃣4️⃣ <b>Pay</b> dabayein. Pehli baar ₹1 fixed hai; baad ke bill mein jitni rakam jama karni ho, ₹1 se pending total tak bhejein.\n"
+        "1️⃣5️⃣ QR scan karein ya Google Pay / PhonePe / Paytm button se app kholein. Amount app button se pre-filled aayega.\n"
+        "1️⃣6️⃣ Apne UPI app mein payment complete karein. UPI PIN sirf apne payment app mein daalein.\n"
+        "1️⃣7️⃣ Payment ka screenshot isi bot chat mein Photo ke roop mein bhejein. Controller verification ke baad payment update hoga.\n\n"
+        "<b>Dusre buttons</b>\n"
+        "📋 <b>My Requests</b> — apni latest requests aur unka status dekhein.\n"
+        "🏠 <b>Home</b> — main menu par wapas aayein.\n\n"
+        "⚠️ <b>Dhyan dein:</b> Request accept karne par ₹10 bill mein judta hai. Payment screenshot bhejne se payment automatic verify nahi hota; Controller approval zaroori hai. Kisi ko bhi apna UPI PIN/OTP na batayein.\n\n"
+        "💬 Help ke liye <b>/help</b> bhi bhej sakte hain."
+    )
+}
 
 @sim_dp.message(CommandStart())
 async def sim_start(message: Message, state: FSMContext):
@@ -294,6 +334,11 @@ async def go_home(cb: CallbackQuery,state:FSMContext):
     await state.clear(); await cb.answer()
     name=(cb.from_user.first_name or "दोस्त").replace("&","&amp;").replace("<","&lt;").replace(">","&gt;")
     await cb.message.edit_text(f"<b>Hello :</b> {name}\n\n🏠 <b>Home Page</b>                ",parse_mode="HTML",reply_markup=home_kb())
+
+@sim_dp.callback_query(F.data=="btn_about")
+async def sim_about_button(cb:CallbackQuery):
+    await cb.answer()
+    await cb.message.edit_text(about_text(),parse_mode="HTML",reply_markup=InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="🏠 Home",callback_data="btn_home")]]))
 
 @sim_dp.callback_query(F.data=="btn_my_requests")
 async def sim_myreq_button(cb:CallbackQuery):
@@ -570,7 +615,7 @@ async def sim_myreq_cmd(message:Message):
 
 @sim_dp.message(Command("help"))
 async def sim_help_cmd(message:Message):
-    await message.answer("❓ <b>Help</b>\n\nHome Page से Apply चुनें, फिर SIM Port Request भरें। Inbox में सभी Requests की सामान्य जानकारी दिखेगी। पहली बार Personal Details देखने के लिए ₹1 Payment Verify होगा। हर Accepted Request पर ₹10 Bill में जुड़ेंगे।",parse_mode="HTML")
+    await message.answer(about_text(),parse_mode="HTML",reply_markup=InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="🏠 Home",callback_data="btn_home")]]))
 
 # ---------- SIM Port ----------
 
