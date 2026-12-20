@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="hi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#f5f7fa"><title>MNP Payment QR</title>
+<style>
+*{box-sizing:border-box}body{margin:0;padding:20px 12px;background:#f5f7fa;color:#17212b;font-family:Arial,"Noto Sans Devanagari",sans-serif}main{max-width:440px;margin:0 auto;background:#fff;border-radius:20px;padding:22px;box-shadow:0 8px 28px #17212b12}h2{font-size:22px;margin:0 0 8px;text-align:center}.sub{text-align:center;color:#667085;font-size:14px}.amount{text-align:center;font-size:32px;font-weight:800;margin:18px 0 6px}.upi{text-align:center;word-break:break-all;color:#475467;font-size:14px;margin-bottom:18px}#qr{display:flex;justify-content:center;align-items:center;min-height:230px;padding:12px;border:1px solid #e4e7ec;border-radius:16px}button,.app{width:100%;display:block;border:0;border-radius:12px;padding:14px 12px;margin-top:10px;text-align:center;text-decoration:none;font-size:15px;font-weight:700;cursor:pointer;background:#f0f2f5;color:#17212b}.primary{background:#126b50;color:white}.apps{display:grid;grid-template-columns:1fr 1fr;gap:9px}.apps .app{margin:0}.app.google{background:#eaf2ff}.app.phonepe{background:#f1eaff}.app.paytm{background:#e8f7ff}.app.other{background:#eef7ef}h3{font-size:17px;margin:22px 0 10px}.steps{padding-left:22px;margin:0;color:#344054;font-size:14px;line-height:1.65}.steps li{padding:3px 0}.note{font-size:12px;color:#667085;text-align:center;line-height:1.5;margin-top:16px}
+</style></head><body><main>
+<h2>💳 MNP Service Payment</h2><div class="sub">नीचे दिए गए किसी भी तरीके से भुगतान करें</div>
+<div class="amount" id="amount">₹1</div><div class="upi" id="upi"></div><div id="qr" aria-label="UPI payment QR"></div>
+<button class="primary" id="download">⬇️ Download QR Code</button>
+<h3>UPI App चुनें</h3><div class="apps"><a class="app google" id="gpay">Google Pay</a><a class="app phonepe" id="phonepe">PhonePe</a><a class="app paytm" id="paytm">Paytm</a><a class="app other" id="other">Other UPI App</a></div>
+<h3>पेमेंट करने के Steps</h3><ol class="steps"><li>ऊपर दिया QR scan करें या अपना UPI App चुनें।</li><li>रकम और UPI ID ध्यान से जाँचें। QR scan करने पर रकम भरें; App button से रकम पहले से भरी आएगी।</li><li>अपने UPI App में भुगतान पूरा करें और वहीं अपना UPI PIN डालें। PIN इस पेज पर कभी न डालें।</li><li>भुगतान सफल होने के बाद Screenshot लें और Telegram में SIM Porting Bot की इसी चैट में Photo के रूप में भेजें।</li></ol>
+<div class="note">यह पेज आपका UPI PIN या बैंक पासवर्ड नहीं माँगता। भुगतान से पहले प्राप्तकर्ता और रकम ज़रूर जाँचें।</div>
+</main>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+<script>
+(function(){
+ const p=new URLSearchParams(location.search);
+ const pa=p.get('pa')||'',pn=p.get('pn')||'MNP Service',am=p.get('am')||'1',cu='INR',tn=p.get('tn')||'MNP Service Payment';
+ document.getElementById('amount').textContent='₹'+am;
+ document.getElementById('upi').textContent=pa;
+ const base=new URLSearchParams({pa,pn,cu,tn}).toString();
+ const withAmount=new URLSearchParams({pa,pn,am,cu,tn}).toString();
+ const qrUri='upi://pay?'+base,target=document.getElementById('qr');
+ if(window.QRCode){new QRCode(target,{text:qrUri,width:210,height:210,correctLevel:QRCode.CorrectLevel.M});}
+ else{target.textContent='QR load नहीं हुआ। नीचे UPI App button इस्तेमाल करें।';}
+ const setIntent=(id,pkg)=>{document.getElementById(id).href='intent://pay?'+withAmount+'#Intent;scheme=upi;package='+pkg+';end';};
+ setIntent('gpay','com.google.android.apps.nbu.paisa.user');setIntent('phonepe','com.phonepe.app');setIntent('paytm','net.one97.paytm');
+ document.getElementById('other').href='upi://pay?'+withAmount;
+ document.getElementById('download').addEventListener('click',function(){
+   const canvas=target.querySelector('canvas'),img=target.querySelector('img');
+   const data=canvas?canvas.toDataURL('image/png'):img?img.src:null;
+   if(!data){alert('QR अभी तैयार नहीं है।');return;}
+   const a=document.createElement('a');a.href=data;a.download='MNP-Payment-QR.png';a.click();
+ });
+})();
+</script></body></html>
