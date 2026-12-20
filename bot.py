@@ -352,7 +352,7 @@ async def sim_about_button(cb:CallbackQuery):
     except TelegramBadRequest as e:
         if "query is too old" not in str(e).lower() and "query id is invalid" not in str(e).lower():
             raise
-    await cb.message.edit_text(about_text(),parse_mode="HTML",reply_markup=InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="🏠 Home",callback_data="btn_home")]]))
+    await cb.message.edit_text(about_text(),parse_mode="HTML",reply_markup=InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="« Back",callback_data="btn_home")]]))
 
 @sim_dp.callback_query(F.data=="btn_my_requests")
 async def sim_myreq_button(cb:CallbackQuery):
