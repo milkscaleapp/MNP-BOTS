@@ -382,11 +382,10 @@ def get_upi_id():
 _QR_CACHE = {}
 
 def make_upi_qr(upi_id, kind):
-    # Stable amount-free QR; the same image is reused for every payment.
-    note = "SIM Porting Initial Fee" if kind == "initial" else "SIM Porting Monthly Bill"
-    key = (upi_id, note)
+    # One permanent amount-free QR for this UPI ID, reused for all bill types.
+    key = upi_id
     if key not in _QR_CACHE:
-        uri = "upi://pay?" + urlencode({"pa": upi_id, "pn": "MNP Service", "cu": "INR", "tn": note})
+        uri = "upi://pay?" + urlencode({"pa": upi_id, "pn": "MNP Service", "cu": "INR"})
         image = qrcode.make(uri)
         buffer = io.BytesIO()
         image.save(buffer, format="PNG")
