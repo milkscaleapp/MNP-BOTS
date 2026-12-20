@@ -17,7 +17,7 @@
  const pa=p.get('pa')||'',pn=p.get('pn')||'MNP Service',am=p.get('am')||'1',cu='INR',tn=p.get('tn')||'MNP Service Payment';
  document.getElementById('amount').textContent='₹'+am;
  document.getElementById('upi').textContent=pa;
- const base=new URLSearchParams({pa,pn,cu,tn}).toString();
+ const base=new URLSearchParams({pa,pn,cu}).toString();
  const withAmount=new URLSearchParams({pa,pn,am,cu,tn}).toString();
  const qrUri='upi://pay?'+base,target=document.getElementById('qr');
  if(window.QRCode){new QRCode(target,{text:qrUri,width:210,height:210,correctLevel:QRCode.CorrectLevel.M});}
