@@ -190,7 +190,7 @@ existing = {row[1] for row in cur.fetchall()}
 for col in ['name', 'father_name', 'digipin', 'latitude', 'longitude',
             'from_company', 'to_company', 'state', 'district', 'village',
             'phone', 'contact_phone', 'upc_first4', 'accepted_by',
-            'status', 'created_at']:
+            'status', 'created_at', 'request_type', 'request_details']:
     if col not in existing:
         try:
             cur.execute(f"ALTER TABLE requests ADD COLUMN {col} TEXT")
@@ -238,6 +238,13 @@ class MNPForm(StatesGroup):
     location_parts = State()
     upc_first4 = State()
     location_share = State()
+
+class GeneralRequestForm(StatesGroup):
+    details = State()
+    name = State()
+    phone = State()
+    address = State()
+    location = State()
 
 class LoginForm(StatesGroup):
     waiting = State()
@@ -360,7 +367,124 @@ async def sim_my_bill_button(cb:CallbackQuery):
 @sim_dp.callback_query(F.data=="btn_apply")
 async def apply_page(cb:CallbackQuery):
     await cb.answer()
-    await cb.message.edit_text("📝 <b>Apply</b>\n\nजिस Request के लिए आवेदन करना है, उसे चुनें।",parse_mode="HTML",reply_markup=InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="📱 SIM Port",callback_data="btn_port")],[InlineKeyboardButton(text="« Back",callback_data="btn_home")]]))
+    await cb.message.edit_text(
+        "📝 <b>Apply</b>\n\nजिस सेवा के लिए Request भेजनी है, उसे चुनें।",
+        parse_mode="HTML",
+        reply_markup=InlineKeyboardMarkup(inline_keyboard=[
+            [InlineKeyboardButton(text="📱 SIM Port",callback_data="btn_port")],
+            [InlineKeyboardButton(text="🔋 Recharge",callback_data="btn_recharge")],
+            [InlineKeyboardButton(text="📵 Get Lost SIM",callback_data="btn_lost_sim")],
+            [InlineKeyboardButton(text="✍️ Manual Request",callback_data="btn_manual")],
+            [InlineKeyboardButton(text="« Back",callback_data="btn_home")]
+        ]))
+
+@sim_dp.callback_query(F.data.in_({"btn_recharge", "btn_lost_sim", "btn_manual"}))
+async def start_general_request(cb:CallbackQuery, state:FSMContext):
+    kinds = {
+        "btn_recharge": ("Recharge", "🔋 <b>Recharge Request</b>\n\nजिस नंबर पर Recharge कराना है, उसका नंबर, SIM Operator और Recharge Amount/Plan बताएं।"),
+        "btn_lost_sim": ("Get Lost SIM", "📵 <b>Get Lost SIM Request</b>\n\nअपनी खोई हुई SIM का मोबाइल नंबर, Operator और आपको किस तरह की मदद चाहिए, पूरी जानकारी लिखें।"),
+        "btn_manual": ("Manual Request", "✍️ <b>Manual Request</b>\n\nआपको जो भी काम करवाना है या जो समस्या है, उसे पूरी जानकारी के साथ अपने शब्दों में लिखें।")
+    }
+    kind, prompt = kinds[cb.data]
+    await state.clear()
+    await state.update_data(request_type=kind)
+    await state.set_state(GeneralRequestForm.details)
+    await cb.answer()
+    await cb.message.answer(prompt + "\n\n/cancel भेजकर Request रोक सकते हैं।", parse_mode="HTML")
+
+@sim_dp.message(GeneralRequestForm.details)
+async def general_request_details(message:Message, state:FSMContext):
+    value=(message.text or "").strip()
+    if value == "/cancel":
+        await state.clear()
+        return await message.answer("❌ Request Cancel कर दी गई।", reply_markup=ReplyKeyboardRemove())
+    if len(value) < 5:
+        return await message.answer("कृपया थोड़ी विस्तार से जानकारी लिखें।")
+    if len(value) > 3000:
+        return await message.answer("जानकारी 3000 अक्षरों से कम रखें।")
+    await state.update_data(request_details=value)
+    await state.set_state(GeneralRequestForm.name)
+    await message.answer("👤 अपना पूरा नाम भेजें।")
+
+@sim_dp.message(GeneralRequestForm.name)
+async def general_request_name(message:Message, state:FSMContext):
+    value=(message.text or "").strip()
+    if value == "/cancel":
+        await state.clear(); return await message.answer("❌ Request Cancel कर दी गई।")
+    if len(value) < 2 or len(value) > 100:
+        return await message.answer("कृपया सही नाम भेजें।")
+    await state.update_data(name=value)
+    await state.set_state(GeneralRequestForm.phone)
+    await message.answer("📞 अपना Contact Mobile Number भेजें।")
+
+@sim_dp.message(GeneralRequestForm.phone)
+async def general_request_phone(message:Message, state:FSMContext):
+    value=(message.text or "").strip()
+    if value == "/cancel":
+        await state.clear(); return await message.answer("❌ Request Cancel कर दी गई।")
+    digits="".join(ch for ch in value if ch.isdigit())
+    if len(digits) < 10 or len(digits) > 13:
+        return await message.answer("❌ कृपया सही Contact Number भेजें।")
+    await state.update_data(phone=value, contact_phone=value)
+    await state.set_state(GeneralRequestForm.address)
+    await message.answer("🏠 अपना पूरा Address लिखें — State / District / City या Village / मोहल्ला और घर का पता।")
+
+@sim_dp.message(GeneralRequestForm.address)
+async def general_request_address(message:Message, state:FSMContext):
+    value=(message.text or "").strip()
+    if value == "/cancel":
+        await state.clear(); return await message.answer("❌ Request Cancel कर दी गई।")
+    if len(value) < 5 or len(value) > 500:
+        return await message.answer("कृपया पूरा Address लिखें।")
+    parts=[p.strip() for p in value.replace(",","/").split("/") if p.strip()]
+    await state.update_data(address=value, state=parts[0] if parts else "", district=parts[1] if len(parts)>1 else "", village=" / ".join(parts[2:]) if len(parts)>2 else "")
+    kb=ReplyKeyboardMarkup(keyboard=[[KeyboardButton(text="📍 Share Live Location",request_location=True)]],resize_keyboard=True,one_time_keyboard=True)
+    await state.set_state(GeneralRequestForm.location)
+    await message.answer("📍 अब नीचे दिए गए Button से अपनी Live Location Share करें।",reply_markup=kb)
+
+@sim_dp.message(GeneralRequestForm.location, F.location)
+async def general_request_location(message:Message, state:FSMContext):
+    await state.update_data(latitude=message.location.latitude,longitude=message.location.longitude)
+    data=await state.get_data()
+    safe=lambda v: html.escape(str(v))
+    summary=("📋 <b>Request Details</b>\n\n"
+        f"🧾 Service: <b>{safe(data.get('request_type'))}</b>\n\n"
+        f"📝 Details: {safe(data.get('request_details'))}\n\n"
+        f"👤 Name: <b>{safe(data.get('name'))}</b>\n"
+        f"📞 Contact: <b>{safe(data.get('phone'))}</b>\n"
+        f"🏠 Address: <b>{safe(data.get('address'))}</b>\n"
+        "📍 Live Location: Shared\n\nक्या सभी जानकारी सही है?")
+    kb=InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text="✅ Submit Request",callback_data="general_req_send")],
+        [InlineKeyboardButton(text="❌ Cancel",callback_data="general_req_cancel")]
+    ])
+    await message.answer(summary,parse_mode="HTML",reply_markup=ReplyKeyboardRemove())
+    await message.answer("ऊपर दी गई जानकारी जाँच लें।",reply_markup=kb)
+
+@sim_dp.message(GeneralRequestForm.location)
+async def general_request_location_missing(message:Message):
+    await message.answer("कृपया नीचे दिए गए 📍 Share Live Location Button से Location भेजें।")
+
+@sim_dp.callback_query(F.data=="general_req_cancel")
+async def general_request_cancel(cb:CallbackQuery,state:FSMContext):
+    await state.clear(); await cb.answer("Cancelled")
+    await cb.message.edit_text("❌ आपकी Request Cancel कर दी गई।",reply_markup=InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="🏠 Home",callback_data="btn_home")]]))
+
+@sim_dp.callback_query(F.data=="general_req_send")
+async def general_request_send(cb:CallbackQuery,state:FSMContext):
+    data=await state.get_data()
+    if not data.get("request_type") or not data.get("request_details") or not data.get("phone") or not data.get("latitude"):
+        return await cb.answer("जानकारी अधूरी है। कृपया फिर से Request भरें।",show_alert=True)
+    uid=cb.from_user.id
+    cur.execute("""INSERT INTO requests (user_id,user_name,name,latitude,longitude,from_company,to_company,state,district,village,phone,contact_phone,status,created_at,request_type,request_details) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,'pending',?,?,?)""",
+        (uid,cb.from_user.full_name,data.get("name"),data.get("latitude"),data.get("longitude"),data.get("request_type"),data.get("request_type"),data.get("state"),data.get("district"),data.get("village"),data.get("phone"),data.get("contact_phone"),datetime.utcnow().isoformat(),data.get("request_type"),data.get("request_details")))
+    conn.commit(); rid=cur.lastrowid
+    await cb.answer("Submitted")
+    await cb.message.edit_text(f"✅ आपकी {html.escape(data.get('request_type',''))} Request #{rid} Submit हो गई है।",parse_mode="HTML",reply_markup=InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="🏠 Home",callback_data="btn_home")]]))
+    try:
+        await ctrl_bot.send_message(ADMIN_ID,f"📥 New Request #{rid}\nService: {html.escape(data.get('request_type',''))}\n{html.escape(data.get('request_details',''))}\nAddress: {html.escape(data.get('address',''))}")
+    except Exception: logging.exception("Controller notification failed")
+    await state.clear()
 
 
 def billing_month(): return datetime.now(ZoneInfo("Asia/Kolkata")).strftime("%Y-%m")
@@ -375,18 +499,24 @@ def locked(uid):
 
 def public_row(r):
     safe = lambda value: html.escape(str(value)) if value is not None else '—'
-    return (f"📥 <b>Request #{r[0]}</b>\n📱 {safe(r[1])} → {safe(r[2])}\n"
+    kind = r[7] or "SIM Port"
+    if kind == "SIM Port":
+        service = f"📱 {safe(r[1])} → {safe(r[2])}"
+    else:
+        service = f"🧾 {safe(kind)}"
+    details = f"\n📝 {safe(r[8])}" if r[8] else ""
+    return (f"📥 <b>Request #{r[0]}</b>\n{service}{details}\n"
             f"📍 {safe(r[3])} / {safe(r[4])}\n📅 {safe((r[5] or '')[:10])}\n"
             f"Status: <b>{safe(r[6])}</b>")
 
 @sim_dp.callback_query(F.data=="btn_inbox")
 async def inbox(cb:CallbackQuery):
     await cb.answer()
-    cur.execute("SELECT id,from_company,to_company,state,district,created_at,status FROM requests WHERE status='pending' ORDER BY id DESC LIMIT 20")
+    cur.execute("SELECT id,from_company,to_company,state,district,created_at,status,request_type,request_details FROM requests WHERE status='pending' ORDER BY id DESC LIMIT 20")
     rows=cur.fetchall()
     if not rows:
         return await cb.message.edit_text("📥 <b>Inbox</b>\n\nअभी कोई Request उपलब्ध नहीं है।",parse_mode="HTML",reply_markup=InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="« Back",callback_data="btn_home")]]))
-    buttons=[[InlineKeyboardButton(text=f"#{r[0]} · {r[1]} → {r[2]}",callback_data=f"view_req_{r[0]}")] for r in rows]
+    buttons=[[InlineKeyboardButton(text=f"#{r[0]} · {r[7] or 'SIM Port'}",callback_data=f"view_req_{r[0]}")] for r in rows]
     buttons.append([InlineKeyboardButton(text="« Back",callback_data="btn_home")])
     await cb.message.edit_text("📥 <b>Inbox</b>\n\nसभी Requests की सामान्य जानकारी:",parse_mode="HTML",reply_markup=InlineKeyboardMarkup(inline_keyboard=buttons))
 
@@ -396,7 +526,7 @@ async def view_req(cb:CallbackQuery):
         rid=int(cb.data.rsplit("_",1)[1])
     except (ValueError, IndexError):
         return await cb.answer("Invalid Request.", show_alert=True)
-    cur.execute("SELECT id,from_company,to_company,state,district,created_at,status FROM requests WHERE id=?",(rid,))
+    cur.execute("SELECT id,from_company,to_company,state,district,created_at,status,request_type,request_details FROM requests WHERE id=?",(rid,))
     r=cur.fetchone()
     if not r:return await cb.answer("Request उपलब्ध नहीं है।",show_alert=True)
     buttons=[]
@@ -502,13 +632,13 @@ async def claim(cb:CallbackQuery,state:FSMContext):
         return
     cur.execute("SELECT user_id FROM request_claims WHERE request_id=?",(rid,))
     if cur.fetchone():return await cb.answer("यह Request पहले ही Accept हो चुकी है।",show_alert=True)
-    cur.execute("SELECT name,father_name,phone,contact_phone,state,district,village,digipin,upc_first4,from_company,to_company FROM requests WHERE id=? AND status='pending'",(rid,)); d=cur.fetchone()
+    cur.execute("SELECT name,father_name,phone,contact_phone,state,district,village,digipin,upc_first4,from_company,to_company,request_type,request_details,latitude,longitude FROM requests WHERE id=? AND status='pending'",(rid,)); d=cur.fetchone()
     if not d:return await cb.answer("Request अब उपलब्ध नहीं है।",show_alert=True)
     now=datetime.utcnow().isoformat(); m=billing_month()
     cur.execute("INSERT INTO request_claims(request_id,user_id,amount,created_at) VALUES(?,?,10,?)",(rid,uid,now))
     cur.execute("UPDATE requests SET status='claimed',accepted_by=? WHERE id=?",(uid,rid))
     cur.execute("UPDATE user_accounts SET balance=balance+10,billing_month=CASE WHEN balance=0 THEN ? ELSE billing_month END,updated_at=? WHERE user_id=?",(m,now,uid)); conn.commit()
-    keys=["Name","Father's Name","Mobile Number","Contact Number","State","District","Village","DIGIPIN","UPC First 4 Digits","Port From","Port To"]
+    keys=["Name","Father's Name","Mobile Number","Contact Number","State","District","Village","DIGIPIN","UPC First 4 Digits","Port From","Port To","Request Type","Request Details","Latitude","Longitude"]
     details="\n".join(f"<b>{k}:</b> {html.escape(str(v)) if v is not None else '—'}" for k,v in zip(keys,d))
     await cb.answer("Accepted — ₹10 Bill added.")
     await cb.message.answer(f"✅ <b>Request #{rid} Accepted</b>\n₹10 आपके Bill में जोड़ दिए गए हैं।\n\n🔐 <b>Personal Details</b>\n{details}",parse_mode="HTML")
