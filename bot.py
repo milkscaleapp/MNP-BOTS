@@ -190,7 +190,7 @@ existing = {row[1] for row in cur.fetchall()}
 for col in ['name', 'father_name', 'digipin', 'latitude', 'longitude',
             'from_company', 'to_company', 'state', 'district', 'village',
             'phone', 'contact_phone', 'upc_first4', 'accepted_by',
-            'status', 'created_at', 'request_type', 'request_details']:
+            'status', 'created_at', 'request_type', 'request_details', 'request_address']:
     if col not in existing:
         try:
             cur.execute(f"ALTER TABLE requests ADD COLUMN {col} TEXT")
@@ -473,11 +473,11 @@ async def general_request_cancel(cb:CallbackQuery,state:FSMContext):
 @sim_dp.callback_query(F.data=="general_req_send")
 async def general_request_send(cb:CallbackQuery,state:FSMContext):
     data=await state.get_data()
-    if not data.get("request_type") or not data.get("request_details") or not data.get("phone") or not data.get("latitude"):
+    if not data.get("request_type") or not data.get("request_details") or not data.get("phone") or data.get("latitude") is None:
         return await cb.answer("जानकारी अधूरी है। कृपया फिर से Request भरें।",show_alert=True)
     uid=cb.from_user.id
-    cur.execute("""INSERT INTO requests (user_id,user_name,name,latitude,longitude,from_company,to_company,state,district,village,phone,contact_phone,status,created_at,request_type,request_details) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,'pending',?,?,?)""",
-        (uid,cb.from_user.full_name,data.get("name"),data.get("latitude"),data.get("longitude"),data.get("request_type"),data.get("request_type"),data.get("state"),data.get("district"),data.get("village"),data.get("phone"),data.get("contact_phone"),datetime.utcnow().isoformat(),data.get("request_type"),data.get("request_details")))
+    cur.execute("""INSERT INTO requests (user_id,user_name,name,latitude,longitude,from_company,to_company,state,district,village,phone,contact_phone,status,created_at,request_type,request_details,request_address) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,'pending',?,?,?,?)""",
+        (uid,cb.from_user.full_name,data.get("name"),data.get("latitude"),data.get("longitude"),data.get("request_type"),data.get("request_type"),data.get("state"),data.get("district"),data.get("village"),data.get("phone"),data.get("contact_phone"),datetime.utcnow().isoformat(),data.get("request_type"),data.get("request_details"),data.get("address")))
     conn.commit(); rid=cur.lastrowid
     await cb.answer("Submitted")
     await cb.message.edit_text(f"✅ आपकी {html.escape(data.get('request_type',''))} Request #{rid} Submit हो गई है।",parse_mode="HTML",reply_markup=InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="🏠 Home",callback_data="btn_home")]]))
@@ -632,13 +632,13 @@ async def claim(cb:CallbackQuery,state:FSMContext):
         return
     cur.execute("SELECT user_id FROM request_claims WHERE request_id=?",(rid,))
     if cur.fetchone():return await cb.answer("यह Request पहले ही Accept हो चुकी है।",show_alert=True)
-    cur.execute("SELECT name,father_name,phone,contact_phone,state,district,village,digipin,upc_first4,from_company,to_company,request_type,request_details,latitude,longitude FROM requests WHERE id=? AND status='pending'",(rid,)); d=cur.fetchone()
+    cur.execute("SELECT name,father_name,phone,contact_phone,state,district,village,digipin,upc_first4,from_company,to_company,request_type,request_details,latitude,longitude,request_address FROM requests WHERE id=? AND status='pending'",(rid,)); d=cur.fetchone()
     if not d:return await cb.answer("Request अब उपलब्ध नहीं है।",show_alert=True)
     now=datetime.utcnow().isoformat(); m=billing_month()
     cur.execute("INSERT INTO request_claims(request_id,user_id,amount,created_at) VALUES(?,?,10,?)",(rid,uid,now))
     cur.execute("UPDATE requests SET status='claimed',accepted_by=? WHERE id=?",(uid,rid))
     cur.execute("UPDATE user_accounts SET balance=balance+10,billing_month=CASE WHEN balance=0 THEN ? ELSE billing_month END,updated_at=? WHERE user_id=?",(m,now,uid)); conn.commit()
-    keys=["Name","Father's Name","Mobile Number","Contact Number","State","District","Village","DIGIPIN","UPC First 4 Digits","Port From","Port To","Request Type","Request Details","Latitude","Longitude"]
+    keys=["Name","Father's Name","Mobile Number","Contact Number","State","District","Village","DIGIPIN","UPC First 4 Digits","Port From","Port To","Request Type","Request Details","Latitude","Longitude","Full Address"]
     details="\n".join(f"<b>{k}:</b> {html.escape(str(v)) if v is not None else '—'}" for k,v in zip(keys,d))
     await cb.answer("Accepted — ₹10 Bill added.")
     await cb.message.answer(f"✅ <b>Request #{rid} Accepted</b>\n₹10 आपके Bill में जोड़ दिए गए हैं।\n\n🔐 <b>Personal Details</b>\n{details}",parse_mode="HTML")
@@ -770,7 +770,7 @@ async def port_confirm(cb: CallbackQuery, state: FSMContext):
 @sim_dp.callback_query(F.data=="port_back")
 async def port_back(cb:CallbackQuery,state:FSMContext):
     await state.clear(); await cb.answer("Back")
-    await cb.message.edit_text("📝 <b>Apply</b>",parse_mode="HTML",reply_markup=InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="📱 SIM Port",callback_data="btn_port")],[InlineKeyboardButton(text="« Back",callback_data="btn_home")]]))
+    await cb.message.edit_text("📝 <b>Apply</b>\n\nजिस सेवा के लिए Request भेजनी है, उसे चुनें।",parse_mode="HTML",reply_markup=InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="📱 SIM Port",callback_data="btn_port")],[InlineKeyboardButton(text="🔋 Recharge",callback_data="btn_recharge")],[InlineKeyboardButton(text="📵 Get Lost SIM",callback_data="btn_lost_sim")],[InlineKeyboardButton(text="✍️ Manual Request",callback_data="btn_manual")],[InlineKeyboardButton(text="« Back",callback_data="btn_home")]]))
 
 
 
