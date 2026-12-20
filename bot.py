@@ -276,15 +276,15 @@ def req_summary_kb():
 def build_summary(data):
     safe=lambda key: html.escape(str(data.get(key) or "—"))
     return (
-        "📋 <b>SIM Port Request Details</b>\\n\\n"
-        "🧾 <b>Basic Details</b>\\n"
-        f"Current Operator: <b>{safe('from_company')}</b>\\n"
-        f"Want Operator: <b>{safe('to_company')}</b>\\n"
-        f"Mobile Number: <b>{safe('phone')}</b>\\n"
-        f"UPC First 4 Digits: <b>{safe('upc_first4')}</b>\\n\\n"
-        "👤 <b>Personal Info</b>\\n"
-        f"Contact Number: <b>{safe('contact_phone')}</b>\\n"
-        f"DIGIPIN Location: <b>{safe('digipin')}</b>\\n\\n"
+        "📋 <b>SIM Port Request Details</b>\n\n"
+        "🧾 <b>Basic Details</b>\n"
+        f"Current Operator: <b>{safe('from_company')}</b>\n"
+        f"Want Operator: <b>{safe('to_company')}</b>\n"
+        f"Mobile Number: <b>{safe('phone')}</b>\n"
+        f"UPC First 4 Digits: <b>{safe('upc_first4')}</b>\n\n"
+        "👤 <b>Personal Info</b>\n"
+        f"Contact Number: <b>{safe('contact_phone')}</b>\n"
+        f"DIGIPIN Location: <b>{safe('digipin')}</b>\n\n"
         "अगर सभी जानकारी सही है, तो <b>✅ Send</b> दबाएँ; बदलाव के लिए <b>✏️ Edit</b> दबाएँ।"
     )
 
@@ -394,10 +394,10 @@ async def start_general_request(cb:CallbackQuery, state:FSMContext):
     await state.set_state(GeneralRequestForm.details)
     await cb.answer()
     await cb.message.answer(
-        f"{prompt}\\n\\n<b>📋 Apply करने से पहले ये जानकारी तैयार रखें:</b>\\n\\n"
-        "🧾 <b>Basic Details</b>\\nआपको कौन-सी सेवा चाहिए और उससे जुड़ी जरूरी जानकारी।\\n\\n"
-        "👤 <b>Personal Info</b>\\n1. Contact Number\\n2. Address / DIGIPIN Location\\n3. Share Location\\n\\n"
-        "अब अपनी Request की पूरी जानकारी लिखें।\\n\\n/cancel भेजकर Request रोक सकते हैं।",
+        f"{prompt}\n\n<b>📋 Apply करने से पहले ये जानकारी तैयार रखें:</b>\n\n"
+        "🧾 <b>Basic Details</b>\nआपको कौन-सी सेवा चाहिए और उससे जुड़ी जरूरी जानकारी।\n\n"
+        "👤 <b>Personal Info</b>\n1. Contact Number\n2. Address / DIGIPIN Location\n3. Share Location\n\n"
+        "अब अपनी Request की पूरी जानकारी लिखें।\n\n/cancel भेजकर Request रोक सकते हैं।",
         parse_mode="HTML")
 
 @sim_dp.message(GeneralRequestForm.details)
@@ -749,14 +749,14 @@ async def start_port(callback: CallbackQuery, state: FSMContext):
     await state.update_data(request_type="SIM Port")
     await callback.answer()
     await callback.message.edit_text(
-        "📋 <b>SIM Port Request</b>\\n\\n"
-        "Apply करने से पहले नीचे दी गई जानकारी तैयार रखें।\\n\\n"
-        "🧾 <b>Basic Details</b>\\n"
-        "1. Current Operator\\n2. Want Operator\\n"
-        "3. जिस Mobile Number को Port कराना है\\n"
-        "4. UPC Code के First 4 Digits\\n\\n"
-        "👤 <b>Personal Info</b>\\n"
-        "1. Contact Number\\n2. DIGIPIN Location (Location Share करने पर बनेगी)\\n\\n"
+        "📋 <b>SIM Port Request</b>\n\n"
+        "Apply करने से पहले नीचे दी गई जानकारी तैयार रखें।\n\n"
+        "🧾 <b>Basic Details</b>\n"
+        "1. Current Operator\n2. Want Operator\n"
+        "3. जिस Mobile Number को Port कराना है\n"
+        "4. UPC Code के First 4 Digits\n\n"
+        "👤 <b>Personal Info</b>\n"
+        "1. Contact Number\n2. DIGIPIN Location (Location Share करने पर बनेगी)\n\n"
         "आपकी सहमति के बाद नीचे Confirm दबाएँ।",
         parse_mode="HTML",
         reply_markup=InlineKeyboardMarkup(inline_keyboard=[
@@ -768,7 +768,7 @@ async def start_port(callback: CallbackQuery, state: FSMContext):
 async def port_confirm(cb: CallbackQuery,state:FSMContext):
     await cb.answer()
     await cb.message.answer(
-        "🧾 <b>Basic Details — 1/3</b>\\n\\nCurrent Operator / Want Operator भेजें।\\n"
+        "🧾 <b>Basic Details — 1/3</b>\n\nCurrent Operator / Want Operator भेजें।\n"
         "Example: <code>Jio / Vi</code>",parse_mode="HTML")
     await state.set_state(MNPForm.from_to)
 
@@ -776,7 +776,7 @@ async def port_confirm(cb: CallbackQuery,state:FSMContext):
 async def port_back(cb:CallbackQuery,state:FSMContext):
     await state.clear()
     await cb.answer("Back")
-    await cb.message.edit_text("📝 <b>Apply</b>\\n\\nजिस सेवा के लिए Request भेजनी है, उसे चुनें।",
+    await cb.message.edit_text("📝 <b>Apply</b>\n\nजिस सेवा के लिए Request भेजनी है, उसे चुनें।",
         parse_mode="HTML",reply_markup=InlineKeyboardMarkup(inline_keyboard=[
             [InlineKeyboardButton(text="📱 SIM Port",callback_data="btn_port"),
              InlineKeyboardButton(text="🔋 Recharge",callback_data="btn_recharge")],
@@ -794,7 +794,7 @@ async def user_from_to(message:Message,state:FSMContext):
     if not a.strip() or not b.strip():
         return await message.answer("❌ दोनों Operator के नाम लिखें।")
     await state.update_data(from_company=a.strip(),to_company=b.strip())
-    await message.answer("🧾 <b>Basic Details — 2/3</b>\\n\\nPort कराने वाला 10-digit Mobile Number भेजें।",parse_mode="HTML")
+    await message.answer("🧾 <b>Basic Details — 2/3</b>\n\nPort कराने वाला 10-digit Mobile Number भेजें।",parse_mode="HTML")
     await state.set_state(MNPForm.phones)
 
 @sim_dp.message(MNPForm.phones)
@@ -804,7 +804,7 @@ async def user_phones(message:Message,state:FSMContext):
     if len(digits)!=10:
         return await message.answer("❌ कृपया 10 अंकों का सही Mobile Number भेजें।")
     await state.update_data(phone=digits)
-    await message.answer("🧾 <b>Basic Details — 3/3</b>\\n\\nUPC Code के First 4 Digits भेजें।",parse_mode="HTML")
+    await message.answer("🧾 <b>Basic Details — 3/3</b>\n\nUPC Code के First 4 Digits भेजें।",parse_mode="HTML")
     await state.set_state(MNPForm.upc_first4)
 
 @sim_dp.message(MNPForm.upc_first4)
@@ -814,7 +814,7 @@ async def user_upc(message:Message,state:FSMContext):
         return await message.answer("❌ कृपया UPC Code के केवल 4 digits भेजें।")
     await state.update_data(upc_first4=txt)
     await state.set_state(MNPForm.names)
-    await message.answer("👤 <b>Personal Info — 1/2</b>\\n\\nAgent के संपर्क के लिए Contact Number भेजें।",parse_mode="HTML")
+    await message.answer("👤 <b>Personal Info — 1/2</b>\n\nAgent के संपर्क के लिए Contact Number भेजें।",parse_mode="HTML")
 
 @sim_dp.message(MNPForm.names)
 async def user_contact_number(message:Message,state:FSMContext):
@@ -825,7 +825,7 @@ async def user_contact_number(message:Message,state:FSMContext):
     await state.update_data(contact_phone=value)
     kb=ReplyKeyboardMarkup(keyboard=[[KeyboardButton(text="📍 Share Location",request_location=True)]],resize_keyboard=True,one_time_keyboard=True)
     await state.set_state(MNPForm.location_share)
-    await message.answer("👤 <b>Personal Info — 2/2</b>\\n\\nनीचे दिए गए Button से अपनी Location Share करें। इससे DIGIPIN बनेगा।",parse_mode="HTML",reply_markup=kb)
+    await message.answer("👤 <b>Personal Info — 2/2</b>\n\nनीचे दिए गए Button से अपनी Location Share करें। इससे DIGIPIN बनेगा।",parse_mode="HTML",reply_markup=kb)
 
 @sim_dp.message(MNPForm.location_share,F.location)
 async def user_location_share(message:Message,state:FSMContext):
@@ -843,7 +843,7 @@ async def user_location_wrong(message:Message):
 @sim_dp.callback_query(F.data=="req_edit")
 async def req_edit(cb:CallbackQuery,state:FSMContext):
     await cb.answer("Edit")
-    await cb.message.edit_text("✏️ <b>Edit Details</b>\\n\\nजिस जानकारी को बदलना है, उसका Button चुनें।",
+    await cb.message.edit_text("✏️ <b>Edit Details</b>\n\nजिस जानकारी को बदलना है, उसका Button चुनें।",
         parse_mode="HTML",reply_markup=InlineKeyboardMarkup(inline_keyboard=[
             [InlineKeyboardButton(text="Current / Want Operator",callback_data="edit_1")],
             [InlineKeyboardButton(text="Mobile Number",callback_data="edit_2")],
@@ -895,8 +895,8 @@ async def req_send(cb:CallbackQuery,state:FSMContext):
     await cb.message.edit_text(f"✅ आपकी SIM Port Request #{rid} Submit हो गई है।",parse_mode="HTML")
     try:
         await ctrl_bot.send_message(ADMIN_ID,
-            f"📥 New SIM Port Request #{rid}\\nOperator: {html.escape(data.get('from_company',''))} → {html.escape(data.get('to_company',''))}\\n"
-            f"Mobile: {html.escape(data.get('phone',''))}\\nContact: {html.escape(data.get('contact_phone',''))}\\n"
+            f"📥 New SIM Port Request #{rid}\nOperator: {html.escape(data.get('from_company',''))} → {html.escape(data.get('to_company',''))}\n"
+            f"Mobile: {html.escape(data.get('phone',''))}\nContact: {html.escape(data.get('contact_phone',''))}\n"
             f"DIGIPIN: {html.escape(data.get('digipin') or 'N/A')}")
     except Exception:
         logging.exception("Controller notification failed")
