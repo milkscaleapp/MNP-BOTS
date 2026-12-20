@@ -769,7 +769,7 @@ async def start_port(callback: CallbackQuery, state: FSMContext):
 async def port_confirm(cb: CallbackQuery,state:FSMContext):
     await cb.answer()
     await cb.message.answer(
-        "🧾 <b>Basic Details — 1/3</b>\n\nअपना Current Operator और जिस Operator में Port कराना है, उसका नाम भेजें।\n"
+        "<b>Basic :</b>\n\n1. अपना Current Operator और जिस Operator में Port कराना है, उसका नाम भेजें।\n"
         "Example: <code>Vi to Jio</code>",parse_mode="HTML")
     await state.set_state(MNPForm.from_to)
 
@@ -789,9 +789,10 @@ async def port_back(cb:CallbackQuery,state:FSMContext):
 @sim_dp.message(MNPForm.from_to)
 async def user_from_to(message:Message,state:FSMContext):
     value=(message.text or "").strip()
-    if "/" not in value:
-        return await message.answer("❌ Current Operator / Want Operator format भेजें। Example: <code>Jio / Vi</code>",parse_mode="HTML")
-    a,b=value.split("/",1)
+    parts = re.split(r"\s+to\s+", value, maxsplit=1, flags=re.IGNORECASE)
+    if len(parts) != 2:
+        return await message.answer("❌ इस Format में भेजें। Example: <code>Vi to Jio</code>",parse_mode="HTML")
+    a,b=parts
     if not a.strip() or not b.strip():
         return await message.answer("❌ दोनों Operator के नाम लिखें।")
     await state.update_data(from_company=a.strip(),to_company=b.strip())
@@ -864,7 +865,7 @@ async def edit_field(cb:CallbackQuery,state:FSMContext):
     field=cb.data.replace("edit_","")
     await cb.answer()
     prompts={
-        "1":("Current Operator / Want Operator भेजें। Example: <code>Jio / Vi</code>",MNPForm.from_to),
+        "1":("अपना Current Operator और जिस Operator में Port कराना है, उसका नाम भेजें। Example: <code>Vi to Jio</code>",MNPForm.from_to),
         "2":("Port कराने वाला 10-digit Mobile Number भेजें।",MNPForm.phones),
         "3":("UPC Code के First 4 Digits भेजें।",MNPForm.upc_first4),
         "4":("Agent के संपर्क के लिए Contact Number भेजें।",MNPForm.names)
