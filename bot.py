@@ -321,7 +321,6 @@ def about_text():
         "⚠️ <b>Dhyan dein:</b> Request accept karne par ₹10 bill mein judta hai. Payment screenshot bhejne se payment automatic verify nahi hota; Controller approval zaroori hai. Kisi ko bhi apna UPI PIN/OTP na batayein.\n\n"
         "💬 Help ke liye <b>/help</b> bhi bhej sakte hain."
     )
-}
 
 @sim_dp.message(CommandStart())
 async def sim_start(message: Message, state: FSMContext):
