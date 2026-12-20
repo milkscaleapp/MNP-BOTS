@@ -15,6 +15,7 @@ from threading import Thread
 from http.server import HTTPServer, BaseHTTPRequestHandler
 
 from aiogram import Bot, Dispatcher, F, BaseMiddleware
+from aiogram.exceptions import TelegramBadRequest
 from aiogram.filters import CommandStart, Command, BaseFilter
 from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
@@ -346,7 +347,11 @@ async def go_home(cb: CallbackQuery,state:FSMContext):
 
 @sim_dp.callback_query(F.data=="btn_about")
 async def sim_about_button(cb:CallbackQuery):
-    await cb.answer()
+    try:
+        await cb.answer()
+    except TelegramBadRequest as e:
+        if "query is too old" not in str(e).lower() and "query id is invalid" not in str(e).lower():
+            raise
     await cb.message.edit_text(about_text(),parse_mode="HTML",reply_markup=InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="🏠 Home",callback_data="btn_home")]]))
 
 @sim_dp.callback_query(F.data=="btn_my_requests")
